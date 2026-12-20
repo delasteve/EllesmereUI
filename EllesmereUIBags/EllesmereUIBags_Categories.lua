@@ -1028,6 +1028,17 @@ function CategoryManager:AddToGroup(catIndex, groupName)
     self:SaveState()
 end
 
+-- a group's collapsed sidebar row (bagCollapsedGroups, by name) follows a
+-- rename, and goes with the group (newName nil)
+local function MoveGroupCollapse(oldName, newName)
+    local p = BP()
+    local m = p.bagCollapsedGroups
+    if not (m and m[oldName]) then return end
+    m[oldName] = nil
+    if newName then m[newName] = true end
+    if next(m) == nil then p.bagCollapsedGroups = nil end
+end
+
 -- Remove a category from its group.
 function CategoryManager:UngroupCategory(catIndex)
     local cats = self:GetCategories()
@@ -1041,10 +1052,12 @@ function CategoryManager:UngroupCategory(catIndex)
     end
     if #remaining == 0 then
         MoveGroupNest(oldGroup)
+        MoveGroupCollapse(oldGroup)
     elseif #remaining == 1 then
         -- Only 1 member left, auto-disband
         cats[remaining[1]].groupName = nil
         MoveGroupNest(oldGroup)
+        MoveGroupCollapse(oldGroup)
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
@@ -1058,6 +1071,7 @@ function CategoryManager:DisbandGroup(groupName)
         if cat.groupName == groupName then cat.groupName = nil end
     end
     MoveGroupNest(groupName)
+    MoveGroupCollapse(groupName)
     self:SaveState()
 end
 
@@ -1069,6 +1083,7 @@ function CategoryManager:RenameGroup(oldName, newName)
         if cat.groupName == oldName then cat.groupName = newName end
     end
     MoveGroupNest(oldName, newName)
+    MoveGroupCollapse(oldName, newName)
     self:SaveState()
 end
 

@@ -1229,6 +1229,8 @@ function ns.RenameCategory(key, newName)
     end
     EUI_Bags:RefreshInventory()
     ns.RefreshOpenBank()
+    -- an open customization panel shows the new name
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 function ns.AskRenameCategory(key)
@@ -1511,6 +1513,7 @@ function ns.RenameGroup(group, newName)
     end
     if selectedGroupName == group then SetSelectedGroupName(newName) end
     EUI_Bags:RefreshInventory()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:

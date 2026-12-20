@@ -1460,6 +1460,7 @@ local function Row(i)
             return
         end
         self.toggle()
+        Paint()
     end)
     b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", function(self)
@@ -2410,19 +2411,13 @@ Paint = function()
     -- the header's icons (Bag Top Bar Icons); sort's menu has sort to bottom
     if ns.TopBarRows and Section("topbar", EllesmereUI.L("Top Bar Icons")) then
         for _, t in ipairs(ns.TopBarRows()) do
-            Put(t.label, t.icon, t.on, nil, function()
-                t.toggle()
-                Paint()
-            end, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
+            Put(t.label, t.icon, t.on, nil, t.toggle, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
         end
     end
 
     -- the offline bank's row in the bags sidebar
     if ns.BankRowShown and ns.Offline and ns.Offline.Enabled() and Section("bank", EllesmereUI.L("Bank")) then
-        Put(EllesmereUI.L("Bank"), 133784, ns.BankRowShown(), nil, function()
-            ns.ToggleBankRow()
-            Paint()
-        end)
+        Put(EllesmereUI.L("Bank"), 133784, ns.BankRowShown(), nil, ns.ToggleBankRow)
     end
 
     catSlots = nil

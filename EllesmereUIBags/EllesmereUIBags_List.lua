@@ -182,6 +182,11 @@ end
 -------------------------------------------------------------------------------
 local _rows, _sections, _hdrBars = {}, {}, {}
 local _rowsUsed, _sectionsUsed = 0, 0
+-- each window keeps its own rows and sections (both can be open at once);
+-- these are the bags'. LW: the window of the pass (ns.RenderListView sets it,
+-- and _rows / _sections to its pools)
+EUI_Bags._listRows, EUI_Bags._listSections = _rows, _sections
+local LW = EUI_Bags
 
 local function SkinRow(btn)
     -- Methods only on template sub-objects (property writes taint)
@@ -242,14 +247,9 @@ end
 -- and PLAYER_REGEN_ENABLED replays it, which fills the gap.
 local function GetOrCreateRow(idx)
     if _rows[idx] then return _rows[idx] end
-    if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
-    local btn = ns.CreateListRow(EUI_Bags)
-    btn:HookScript("OnMouseUp", ns.SlotMiddleClick)
-    btn:HookScript("PreClick", ns.BankRoutePreClick)
-    btn:HookScript("OnClick", ns.BankRouteOnClick)
-    btn:HookScript("PostClick", function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end)
+    if InCombatLockdown() then LW._poolShort = true; return nil end
+    local btn = ns.CreateListRow(LW)
+    LW.HookSlot(btn)  -- the window's own clicks (the bags': EUI_Bags.HookSlot)
     _rows[idx] = btn
     return btn
 end
@@ -258,6 +258,8 @@ end
 -- Returns false when combat stopped it (GetOrCreateRow flags _poolShort) or
 -- the optional time budget (msBudget ms from t0) ran out.
 function ns.WarmListRows(total, t0, msBudget)
+    -- the bags' rows (the next pass points the pools at its own window again)
+    LW, _rows, _sections = EUI_Bags, EUI_Bags._listRows, EUI_Bags._listSections
     for i = 1, total do
         if not _rows[i] then
             local b = GetOrCreateRow(i)
@@ -321,8 +323,10 @@ local function ToggleCollapsed(self)
     if not set then set = {}; p.bagListCollapsed = set end
     if IsShiftKeyDown() and not self._sub then
         local collapse = not IsCollapsed(self._key) or nil
-        for i = 1, _sectionsUsed do
-            local s = _sections[i]
+        -- this section's window: its sections from its last pass
+        local win = self._win
+        for i = 1, win._listSectionsUsed or 0 do
+            local s = win._listSections[i]
             if not s._sub then SetCollapsed(set, s._key, collapse) end
         end
     else
@@ -333,7 +337,8 @@ end
 
 local function GetOrCreateSection(idx)
     if _sections[idx] then return _sections[idx] end
-    local f = CreateFrame("Button", nil, EUI_Bags)
+    local f = CreateFrame("Button", nil, LW)
+    f._win = LW
     f._arrow = f:CreateTexture(nil, "OVERLAY")
     f._arrow:SetSize(8, 8)
     f._arrow:SetTexture(ARROW_TEX)
@@ -899,7 +904,7 @@ ns.ListRowH = RowH
 local function PlaceSection(key, label, count, x, y, w, sub)
     _sectionsUsed = _sectionsUsed + 1
     local s = GetOrCreateSection(_sectionsUsed)
-    s:SetParent(EUI_Bags._scrollChild)
+    s:SetParent(LW._scrollChild)
     s:ClearAllPoints()
     s:SetPoint("TOPLEFT", x + (sub and 12 or 0), y)
     s:SetSize(w - (sub and 12 or 0), sub and SUBSECTION_H or SECTION_H)
@@ -932,8 +937,9 @@ end
 -- Recent Items tab: every item in that one section, newest first), reagentView
 -- (the Reagent Bag tab's category index for categorized reagents), emptySlots
 -- (slot views: empty slots as rows; nil while searching).
-function ns.RenderListView(items, opts)
-    local child = EUI_Bags._scrollChild
+function ns.RenderListView(win, items, opts)
+    LW, _rows, _sections = win, win._listRows, win._listSections
+    local child = win._scrollChild
     local cats = EUI_CategoryManager:GetCategories()
     local hidden = opts.allItems and BP().bagHiddenInAllItems or _emptyP
     local rowW = opts.rowW
@@ -1102,7 +1108,7 @@ function ns.RenderListView(items, opts)
     ns.ListSortSetup()
     local rowCompare = slotView and SlotCompare or ListCompare
     local cols = LayoutColumns(rowW)
-    ns.UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
+    ns.UpdateListHeaderBar(win, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
 
     for _, s in ipairs(_sections) do s:Hide() end
     _sectionsUsed, _rowsUsed = 0, 0
@@ -1171,5 +1177,6 @@ function ns.RenderListView(items, opts)
         y = y - 6
     end
     for i = _rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
+    win._listSectionsUsed = _sectionsUsed  -- for a shift-click on one of them
     return math.abs(y) + 10, COLHDR_H
 end

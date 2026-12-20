@@ -152,6 +152,21 @@ function ns.BankRouteOnClick(self, button)
     end
 end
 
+-- The bags' own clicks on a new item button, grid slot or list row (each
+-- window hooks its own: win.HookSlot): a right click deposits into the open
+-- bank's tab, a middle click pins, and a shift-click on a stack opens the split
+-- dialog (always in the All Items and category views, which draw no empty
+-- slots for Blizzard's cursor split to land in; the Stack Splitter setting
+-- extends it to the rest)
+function EUI_Bags.HookSlot(btn)
+    btn:HookScript("PreClick", ns.BankRoutePreClick)
+    btn:HookScript("OnClick", ns.BankRouteOnClick)
+    btn:HookScript("OnMouseUp", SlotMiddleClick)
+    btn:HookScript("PostClick", function(self)
+        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+    end)
+end
+
 local function GetOrCreateReagentSlot(idx)
     if reagentSlots[idx] then return reagentSlots[idx] end
     -- Never create a secure button during combat (taint). See GetOrCreateSlot.
@@ -276,7 +291,7 @@ function EUI_Bags:WarmSlotPool(msBudget)
     else
         for i = 1, total do
             if not itemSlots[i] then
-                local b = ns.GetOrCreateSlot(i)
+                local b = ns.GetOrCreateSlot(i, EUI_Bags)
                 if not b then EUI_Bags._poolShort = true; return false end
                 b:GetParent():Hide()
                 if t0 and debugprofilestop() - t0 > msBudget then

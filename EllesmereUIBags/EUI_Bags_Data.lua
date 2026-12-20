@@ -774,6 +774,7 @@ end
 --  Slot pools
 -------------------------------------------------------------------------------
 local itemSlots    = {}
+EUI_Bags._itemSlots = itemSlots  -- the bags' pool (each window keeps its own)
 local reagentSlots = {}
 local bagSlots     = {}
 

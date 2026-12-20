@@ -1099,7 +1099,7 @@ local function RunSoon(v)
     v.force = nil
     if not (v.panel and v.panel:IsVisible()) then return end
     -- an alt's sidebar counts come from these same items: just the sidebar, not a full refresh
-    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(ns.OfflineCounts()) end
+    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(EUI_Bags, ns.OfflineCounts()) end
     local fitH = v.fitH
     Paint(v, f)
     -- the bags: a content-fit window follows items that took another height

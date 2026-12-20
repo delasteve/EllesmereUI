@@ -2484,10 +2484,24 @@ Paint = function()
                     local can = CM:CanDisableCategory(c) or c.isKeyring
                     local key = c._defaultName
                     local indent = row.member and INDENT or 0
-                    Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), nil,
+                    -- the user's own are tagged; every row's hover names its kind (a
+                    -- white title), then what that means for it
+                    local mine = c.isUserCreated
+                    local tip = "|cffffffff" .. (mine and EllesmereUI.L("Custom Category")
+                        or EllesmereUI.L("Built-in Category")) .. "|r\n"
+                    if mine then
+                        tip = tip .. EllesmereUI.L("Set what goes here in its Rules. Delete removes it for good.")
+                    elseif not can then
+                        tip = tip .. LockReason(c)
+                    elseif CM:CanDisableCategory(c) then
+                        tip = tip .. EllesmereUI.L("Items are sorted here automatically. Delete only turns it off.")
+                    else
+                        tip = tip .. EllesmereUI.L("Items are sorted here automatically.")
+                    end
+                    Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), mine and EllesmereUI.L("Custom") or nil,
                         can and function() ToggleCategory(key) end or noop, nil, c.isAtlas, not can,
                         nil, { keep = true, indent = indent, fade = fade, catRow = row, menuKey = key, menuName = c.name,
-                               nobox = not can, lockTip = not can and LockReason(c) or nil })
+                               nobox = not can, tip = tip, lockTip = tip })
                 end
                 catSlots[#catSlots + 1] = { r = row, top = -start, h = start - y, frame = rows[nRow] }
             end

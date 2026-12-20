@@ -349,15 +349,19 @@ local catSlots       -- the rows as they stand: { r, top, h } (cdrag: above Drag
 local GROUP_ZONE = 6 -- either side of a row's middle: drops into a group
 local INDENT = 12    -- a group member's indent
 
--- the rows: { idx, cat, group, header, member, first, last }
+-- the rows: { idx, cat, group, header, member, first, last }, then the
+-- categories turned off (Turned Off Categories lists them, out of the rows)
 local function CategoryRows()
     local CM = _G.EUI_CategoryManager
-    local list = {}
-    if not CM then return list end
+    local list, off = {}, {}
+    if not CM then return list, off end
     local cats, done = CM:GetCategories(), {}
+    local dc = BP().bagDisabledCategories
     for i, c in ipairs(cats) do
         if c.isPinned or c.isRecent or c.isVirtual or c.isEquipSet then
             -- not listed here
+        elseif CM:IsCategoryOff(c, dc) then
+            off[#off + 1] = c
         elseif c.groupName then
             local g = c.groupName
             if not done[g] then
@@ -365,20 +369,23 @@ local function CategoryRows()
                 local all = CM:GetGroupMembers(g)
                 local members = {}
                 for _, mi in ipairs(all) do
-                    if not cats[mi].isEquipSet then members[#members + 1] = mi end
+                    if not (cats[mi].isEquipSet or CM:IsCategoryOff(cats[mi], dc)) then members[#members + 1] = mi end
                 end
-                local first = members[1] or i
-                list[#list + 1] = { header = true, group = g, idx = first, cat = cats[first],
-                    first = first, last = all[#all] or first }
-                for _, mi in ipairs(members) do
-                    list[#list + 1] = { idx = mi, cat = cats[mi], group = g, member = true }
+                -- a group whose members are all turned off has no rows
+                local first = members[1]
+                if first then
+                    list[#list + 1] = { header = true, group = g, idx = first, cat = cats[first],
+                        first = first, last = all[#all] or first }
+                    for _, mi in ipairs(members) do
+                        list[#list + 1] = { idx = mi, cat = cats[mi], group = g, member = true }
+                    end
                 end
             end
         else
             list[#list + 1] = { idx = i, cat = c }
         end
     end
-    return list
+    return list, off
 end
 
 local function SameRow(a, b)
@@ -2473,13 +2480,14 @@ Paint = function()
                         { keep = true, nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
                           menuName = gname, menuGroup = row.group })
                 else
+                    -- one that always stays on has no box: its row's hover says why
                     local can = CM:CanDisableCategory(c) or c.isKeyring
                     local key = c._defaultName
                     local indent = row.member and INDENT or 0
                     Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), nil,
                         can and function() ToggleCategory(key) end or noop, nil, c.isAtlas, not can,
                         nil, { keep = true, indent = indent, fade = fade, catRow = row, menuKey = key, menuName = c.name,
-                               lockTip = not can and LockReason(c) or nil })
+                               nobox = not can, lockTip = not can and LockReason(c) or nil })
                 end
                 catSlots[#catSlots + 1] = { r = row, top = -start, h = start - y, frame = rows[nRow] }
             end
@@ -2508,6 +2516,34 @@ Paint = function()
         cdrag = nil
         panel:SetScript("OnUpdate", nil)
         HideDragMarks()
+    end
+
+    -- the categories turned off: out of the list above, back with a click (a
+    -- grouped one names its group); the built-in ones, then the user's own, each
+    -- under its label when it has any
+    local _, parked = CategoryRows()
+    if parked[1] and Section("offcats", EllesmereUI.L("Turned Off Categories"), EllesmereUI.L("Check to Restore")) then
+        local CM = _G.EUI_CategoryManager
+        for _, mine in ipairs({ false, true }) do
+            local labeled = false
+            for _, c in ipairs(parked) do
+                if (c.isUserCreated == true) == mine and (not panel.query or panel.match(c.name)) then
+                    if not labeled then
+                        labeled = true
+                        nSub = nSub + 1
+                        local f = Sub(nSub)
+                        f.line:SetHeight(px)
+                        At(f, y - 2)
+                        f.label:SetText(mine and EllesmereUI.L("Custom Categories") or EllesmereUI.L("Built-in Categories"))
+                        f:Show()
+                        y = y - 22
+                    end
+                    local key = c._defaultName
+                    Put(c.name, c.icon or 134400, false, c.groupName and CM:GroupDisplayName(c.groupName) or nil,
+                        function() ToggleCategory(key) end, nil, c.isAtlas, false, nil, { menuKey = key, menuName = c.name })
+                end
+            end
+        end
     end
 
     if Section("money", EllesmereUI.L("Money")) then

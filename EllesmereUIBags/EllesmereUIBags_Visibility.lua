@@ -1050,6 +1050,26 @@ local function AddSlotGroupOptions(root)
     compact.offTip = EllesmereUI.DisabledTooltip(armorOff and "Armor" or "Group Gear by Slot")
 end
 
+-- one All Bags section's Nest by Expansion: Default (All Bags' own), On or
+-- Off. a grouped category's comes from its group
+local function AddNestOptions(root, key, grouped)
+    local function Word(v) return v and EllesmereUI.L("On") or EllesmereUI.L("Off") end
+    local choice
+    if not grouped then choice = ns.NestByExpansionChoice(key) end
+    local e = root:CreateButton(EllesmereUI.L("Nest by Expansion") .. (choice ~= nil and Dim(Word(choice)) or ""))
+    e.openKey = "nest"
+    if grouped then
+        e.off, e.offTip = true, EllesmereUI.L("This category's group sets its Nest by Expansion.")
+        return
+    end
+    local function Is(v) return ns.NestByExpansionChoice(key) == v end
+    local function Set(v) ns.SetNestByExpansion(key, v) end
+    e:CreateRadio(Tint("default", EllesmereUI.L("Default")) .. Dim(Word(BP().bagNestByExpansion == true)),
+        function() return ns.NestByExpansionChoice(key) == nil end, function() Set(nil) end)
+    e:CreateRadio(EllesmereUI.L("On"), Is, Set, true)
+    e:CreateRadio(EllesmereUI.L("Off"), Is, Set, false)
+end
+
 -- the cog's entries: rename, change icon (not a group's), color, then the
 -- rest of the sidebar's own entries for it (ns.AddCategoryMenu)
 local function FillMenu(root, row)
@@ -1078,6 +1098,7 @@ local function FillMenu(root, row)
         root:CreateButton(EllesmereUI.L("Rename"), function() StartRename(key, name) end)
         if group then
             AddColorEntries(root, key, row)
+            if ns.SetNestByExpansion then AddNestOptions(root, key, false) end
             local first = CM:GetGroupMembers(group)[1]
             if first and ns.AddCategoryMenu then ns.AddCategoryMenu(root, first, true) end
             return
@@ -1135,6 +1156,10 @@ local function FillMenu(root, row)
                     sub:CreateRadio(Tint("quality", EllesmereUI.L("Quality")), Is, Set, "quality")
                     sub:CreateRadio(Tint("ilvl", EllesmereUI.L("Item Level")), Is, Set, "ilvl")
                     sub:CreateRadio(Tint("count", EllesmereUI.L("Stack Size")), Is, Set, "count")
+                end
+                -- pinned and recent items never nest
+                if ns.SetNestByExpansion and not (c.isPinned or c.isRecent) then
+                    AddNestOptions(root, key, c.groupName ~= nil)
                 end
                 -- item lists and rules: their own block
                 root:CreateDivider()

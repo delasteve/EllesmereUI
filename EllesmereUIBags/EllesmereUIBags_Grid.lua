@@ -1302,7 +1302,6 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 and not alwaysShow
 
             local useExpNest = nestByExpansion
-                and BP().bagNestByExpansion
                 and not useSlotNest
                 and itemCount > 0
                 and not showPinAdd
@@ -1539,11 +1538,12 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         -- right after their Item Set Gear anchor's section, or the section of the group
         -- holding it: they move with it in the sidebar and hide with it (a set
         -- category's own index is fixed until the list is built again).
-        local function RenderSetSections()
+        -- nest: their anchor's section's Nest by Expansion
+        local function RenderSetSections(nest)
             if EUI_CategoryManager:FoldSetChildren() then return end
             for si, sc in ipairs(cats) do
                 if sc.isEquipSet and not EUI_CategoryManager:IsCategoryOff(sc, dc) then
-                    RenderSection(sc.name, itemsByCat[si] or {}, false, nil, nil, si, true)
+                    RenderSection(sc.name, itemsByCat[si] or {}, false, nil, nil, si, nest)
                 end
             end
         end
@@ -1607,11 +1607,12 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         -- whose members are all off has no section
                         local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, dc)
                         if firstOn then
-                            RenderSection(cat.groupName, merged, false, nil, nil, firstOn, true)
+                            local nest = ns.NestByExpansion(nil, cat.groupName)
+                            RenderSection(cat.groupName, merged, false, nil, nil, firstOn, nest)
                             for _, mi in ipairs(members) do
                                 local mc = cats[mi]
                                 if mc and mc.isSetGear and not mc.isEquipSet then
-                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then RenderSetSections() end
+                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then RenderSetSections(nest) end
                                     break
                                 end
                             end
@@ -1639,8 +1640,9 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         catItems = folded or catItems
                     end
                     local isUserCreated = cat.isUserCreated
-                    RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, true, cat.isReagentBag)
-                    if cat.isSetGear then RenderSetSections() end
+                    local nest = ns.NestByExpansion(cat._defaultName)
+                    RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, nest, cat.isReagentBag)
+                    if cat.isSetGear then RenderSetSections(nest) end
                 end
             end
         end

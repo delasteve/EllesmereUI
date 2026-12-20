@@ -1002,6 +1002,18 @@ function CategoryManager:GroupCategories(indices, groupName)
     self:SaveState()
 end
 
+-- a group's Nest by Expansion (bagNestByExpansionOverride, "group:" .. its
+-- name) follows a rename, and goes with the group (newName nil)
+local function MoveGroupNest(oldName, newName)
+    local p = BP()
+    local o = p.bagNestByExpansionOverride
+    local v = o and o["group:" .. oldName]
+    if v == nil then return end
+    o["group:" .. oldName] = nil
+    if newName then o["group:" .. newName] = v end
+    if next(o) == nil then p.bagNestByExpansionOverride = nil end
+end
+
 -- Add a category to an existing group.
 function CategoryManager:AddToGroup(catIndex, groupName)
     local cats = self:GetCategories()
@@ -1028,10 +1040,11 @@ function CategoryManager:UngroupCategory(catIndex)
         if cat.groupName == oldGroup then remaining[#remaining + 1] = i end
     end
     if #remaining == 0 then
-        -- No members left, nothing to do
+        MoveGroupNest(oldGroup)
     elseif #remaining == 1 then
         -- Only 1 member left, auto-disband
         cats[remaining[1]].groupName = nil
+        MoveGroupNest(oldGroup)
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
@@ -1044,6 +1057,7 @@ function CategoryManager:DisbandGroup(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then cat.groupName = nil end
     end
+    MoveGroupNest(groupName)
     self:SaveState()
 end
 
@@ -1054,6 +1068,7 @@ function CategoryManager:RenameGroup(oldName, newName)
     for _, cat in ipairs(cats) do
         if cat.groupName == oldName then cat.groupName = newName end
     end
+    MoveGroupNest(oldName, newName)
     self:SaveState()
 end
 
@@ -1180,9 +1195,9 @@ function CategoryManager:AddCustomCategory(name)
     return catchIdx
 end
 
--- Copy a user-created category: its icon, color, sort, empty rule, rules and
--- blacklist (not its items: an item is assigned to one category). Returns the
--- new category index.
+-- Copy a user-created category: its icon, color, sort, Nest by Expansion,
+-- empty rule, rules and blacklist (not its items: an item is assigned to one
+-- category). Returns the new category index.
 function CategoryManager:DuplicateCustomCategory(catIndex)
     local cat = self:GetCategories()[catIndex]
     if not (cat and cat.isUserCreated) then return nil end
@@ -1192,9 +1207,10 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
         local m = p[field]
-        local v = type(m) == "table" and m[from]
+        local v
+        if type(m) == "table" then v = m[from] end
         if v ~= nil then
             m[to] = type(v) == "table" and CopyTable(v) or v
         end
@@ -1230,7 +1246,7 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
     end
     -- its key comes back on the next new category: that one starts plain
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule" }) do
         local m = p[field]
         if type(m) == "table" then
             m[key] = nil

@@ -1439,6 +1439,31 @@ function ns.SetCategorySort(key, mode)
     EUI_Bags:RefreshInventory()
 end
 
+-- whether a section of All Bags nests by expansion: its own choice, saved by
+-- its key (bagNestByExpansionOverride; a group's key is "group:" .. its name),
+-- else All Bags' Nest by Expansion. a grouped category takes its group's
+function ns.NestByExpansion(key, group)
+    local p = BP()
+    local o = p.bagNestByExpansionOverride
+    local v = o and o[group and "group:" .. group or key]
+    if v == nil then return p.bagNestByExpansion == true end
+    return v
+end
+
+-- a key's own choice: true, false, or nil for Default
+function ns.NestByExpansionChoice(key)
+    local o = BP().bagNestByExpansionOverride
+    return o and o[key]
+end
+
+function ns.SetNestByExpansion(key, v)
+    local p = BP()
+    if type(p.bagNestByExpansionOverride) ~= "table" then p.bagNestByExpansionOverride = {} end
+    p.bagNestByExpansionOverride[key] = v
+    if next(p.bagNestByExpansionOverride) == nil then p.bagNestByExpansionOverride = nil end
+    EUI_Bags:RefreshInventory()
+end
+
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
 -- its key (bagEmptyRule). nil follows Hide Empty, which keeps
 -- user-made categories anyway

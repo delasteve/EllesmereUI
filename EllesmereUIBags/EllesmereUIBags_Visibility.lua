@@ -502,6 +502,7 @@ local function ToggleCategory(key)
     if CM and CM:IsHiddenOnCharacter(key) then
         CM:SetHiddenOnCharacter(key, false)
         if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+        ns.RefreshOpenBank()
         return
     end
     -- the keyring's own switch: off by default, so it isn't a bagDisabledCategories entry
@@ -513,6 +514,7 @@ local function ToggleCategory(key)
     if type(p.bagDisabledCategories) ~= "table" then p.bagDisabledCategories = {} end
     p.bagDisabledCategories[key] = not p.bagDisabledCategories[key] or nil
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
@@ -1837,6 +1839,7 @@ local function Row(i)
         CM:AssignItem(id, CM:GetCategories()[target]._defaultName)
         ClearCursor()
         if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+        ns.RefreshOpenBank()
         Paint()
         return true
     end
@@ -2089,6 +2092,7 @@ end
 -- the footer and this panel again after a toggle
 function Changed()
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     -- the panel's own boxes (the footer's layout repaints only a search, Free Slots and Currencies)
     if panel and panel:IsVisible() then Paint() end
     -- the options page, if it's open
@@ -3191,9 +3195,10 @@ end
 
 -------------------------------------------------------------------------------
 --  the cog button, in the header left of the alt button (the title layout
---  places it: ns.CustomizeButton)
+--  places it: ns.CustomizeButton). the bags and the bank each have one; both
+--  open this panel, as the two windows share one customization
 -------------------------------------------------------------------------------
-local button
+local buttons = {}
 function ns.RepaintVisibility() Paint() end
 
 -- the Bags options page's Open Customization row: the bags open first (the
@@ -3255,17 +3260,23 @@ function ns.ShowCustomizationSection(key, row)
 end
 
 function ns.CustomizeButton(header)
+    local button = buttons[header]
     if not button then
         button = ns.SmallIconButton(header, "Interface\\AddOns\\EllesmereUIBags\\Media\\customize.png", nil, function() return EllesmereUI.L("Customization") end, function()
-            Build()
-            Slide(not panel:IsShown() or slideTo > 0)
+            -- open and staying open: close it; else open it (the bank's opens the bags first)
+            if panel and panel:IsShown() and slideTo == 0 then
+                Slide(false)
+            else
+                ns.OpenCustomization()
+            end
         end)
         button.icon:SetVertexColor(1, 1, 1)
+        buttons[header] = button
     end
     return button
 end
--- Click to Edit Anything reads the brush (nil until built)
-function ns.BuiltCustomizeButton() return button end
+-- Click to Edit Anything reads the bags' brush (nil until built)
+function ns.BuiltCustomizeButton() return buttons[EUI_Bags.Header] end
 
 -- every footer layout: one sync a frame later, once the footer has its new
 -- height. a whole paint only while a section showing counts is open (free

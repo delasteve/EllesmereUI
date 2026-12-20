@@ -266,9 +266,9 @@ local function SyncTitle(v, title, count)
     end
     local p = v.pick
     if p then p.btn:SetShown(on) end
-    -- the bags' customization cog leads, the alt button after it
+    -- the customization cog leads, the alt button after it
     local hdr = title:GetParent()
-    local cog = v == bagsView and ns.CustomizeButton and ns.CustomizeButton(hdr)
+    local cog = ns.CustomizeButton and ns.CustomizeButton(hdr)
     -- runs on every refresh: one kept list per view, never a new table
     local lead = v.lead
     if not lead then lead = {}; v.lead = lead end
@@ -1350,10 +1350,9 @@ if EUI_Bank then
     SyncBank = function()
         if not EUI_Bank:IsShown() then return end
         if not Offline.Enabled() then
-            if bankView.pick or bankView.mode then
-                SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
-                Place(bankView, nil)
-            end
+            -- the title row still places the customization cog
+            SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
+            if bankView.mode then Place(bankView, nil) end
             return
         end
         SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)

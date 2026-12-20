@@ -707,7 +707,7 @@ local function StopSidebarDrag()
     if _dragInsertLine then _dragInsertLine:Hide() end
     if _dragGroupHL then _dragGroupHL:Hide() end
     if EUI_Bags._unlockSort then EUI_Bags._unlockSort() end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
 end
 
 -- a drop made outside the sidebar (the visibility menu), through the sidebar
@@ -1124,7 +1124,7 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
                 local name, link = GetItemInfo(itemID)
                 rows[#rows + 1] = { text = link or name or ("item:" .. itemID), sort = name or "", fn = function()
                     EUI_CategoryManager:UnassignItem(itemID)
-                    EUI_Bags:RefreshInventory()
+                    ns.RepaintShared()
                 end }
             end
             table.sort(rows, function(a, b) return a.sort < b.sort end)
@@ -1233,10 +1233,8 @@ function ns.RenameCategory(key, newName)
     if group and selectedGroupName == group and list[i].groupName ~= group then
         SetSelectedGroupName(list[i].groupName)
     end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
-    -- an open customization panel shows the new name
-    if ns.RepaintVisibility then ns.RepaintVisibility() end
+    -- both windows, and an open customization panel shows the new name
+    ns.RepaintShared()
 end
 
 function ns.AskRenameCategory(key)
@@ -1328,10 +1326,7 @@ function ns.AskCategoryIcon(key)
             if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
                 icon = "Interface\\Icons\\" .. icon
             end
-            if EUI_CategoryManager:SetCategoryIcon(i, icon) then
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
-            end
+            if EUI_CategoryManager:SetCategoryIcon(i, icon) then ns.RepaintShared() end
         end,
     })
 end
@@ -1380,8 +1375,7 @@ local function RemoveUserCategory(key)
             end
         end
     end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.RepaintShared()
 end
 
 -- Its saved group and order stay, so turning it back on puts it where it was.
@@ -1397,8 +1391,7 @@ local function TurnOffCategory(key)
         p.bagDisabledCategories = dc
     end
     dc[key] = true
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.RepaintShared()
     EllesmereUI:RefreshPage()
 end
 
@@ -1442,7 +1435,7 @@ function ns.SetCategorySort(key, mode)
     if next(p.bagCategorySort) == nil then p.bagCategorySort = nil end
     local i, cats = CategoryIndex(key)
     if i then ResortAfterGroupChange({ i }, cats[i].groupName) end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
 end
 
 -- whether a section of All Bags nests by expansion: its own choice, saved by
@@ -1467,7 +1460,7 @@ function ns.SetNestByExpansion(key, v)
     if type(p.bagNestByExpansionOverride) ~= "table" then p.bagNestByExpansionOverride = {} end
     p.bagNestByExpansionOverride[key] = v
     if next(p.bagNestByExpansionOverride) == nil then p.bagNestByExpansionOverride = nil end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
 end
 
 -- whether All Bags shows a group's categories as sub-sections: its own choice,
@@ -1505,7 +1498,7 @@ function ns.SetGroupCollapsed(group, collapse)
     if type(p.bagCollapsedGroups) ~= "table" then p.bagCollapsedGroups = {} end
     p.bagCollapsedGroups[group] = collapse or nil
     if next(p.bagCollapsedGroups) == nil then p.bagCollapsedGroups = nil end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
 end
 
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
@@ -1521,7 +1514,7 @@ function ns.SetCategoryEmptyRule(key, rule)
     if type(p.bagEmptyRule) ~= "table" then p.bagEmptyRule = {} end
     p.bagEmptyRule[key] = rule
     if next(p.bagEmptyRule) == nil then p.bagEmptyRule = nil end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
 end
 
 -- whether an empty category leaves the sidebar without a rule of its own:
@@ -1557,7 +1550,7 @@ function ns.SetCategoryColor(key, r, g, b)
     colorQueued = true
     C_Timer.After(0, function()
         colorQueued = nil
-        EUI_Bags:RefreshInventory()
+        ns.RepaintShared()
         if ns.RepaintVisibility then ns.RepaintVisibility() end
     end)
 end
@@ -1581,7 +1574,7 @@ function ns.RenameGroup(group, newName)
         colors["group:" .. newName], colors["group:" .. group] = colors["group:" .. group], nil
     end
     if selectedGroupName == group then SetSelectedGroupName(newName) end
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
     if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
@@ -1619,12 +1612,12 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
                 if selectedGroupName == myGroup then SetSelectedGroupName(nil); LeaveOpenRow() end
-                EUI_Bags:RefreshInventory()
+                ns.RepaintShared()
             end)
             local groupHidden = hiddenSet[myGroup]
             rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                 hiddenSet[myGroup] = not groupHidden or nil
-                EUI_Bags:RefreshInventory()
+                ns.RepaintShared()
             end)
         elseif isGroupMember and myGroup then
             if withRename then
@@ -1638,7 +1631,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), function()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:UngroupCategory(catIdx)
-                EUI_Bags:RefreshInventory()
+                ns.RepaintShared()
             end)
         else
             if withRename then
@@ -1661,7 +1654,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         groupSub = groupSub or rootDescription:CreateButton(EllesmereUI.L("Create Group With"))
                         groupSub:CreateButton(other.name, function()
                             EUI_CategoryManager:GroupCategories({ catIdx, ci })
-                            EUI_Bags:RefreshInventory()
+                            ns.RepaintShared()
                         end)
                     end
                 end
@@ -1672,7 +1665,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
                         addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), function()
                             EUI_CategoryManager:AddToGroup(catIdx, gn)
-                            EUI_Bags:RefreshInventory()
+                            ns.RepaintShared()
                         end)
                     end
                 end
@@ -1686,7 +1679,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 local catHidden = hiddenSet[catKey]
                 rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                     hiddenSet[catKey] = not catHidden or nil
-                    EUI_Bags:RefreshInventory()
+                    ns.RepaintShared()
                 end)
             end
         end
@@ -1736,6 +1729,16 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             root:CreateDivider()
         end
         AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true, btn)
+    end)
+end
+
+-- the bank sidebar's category rows: the same menu (the pad's move entries
+-- are for the bags' own rows, so they are left out)
+function ns.ShowCategoryMenu(owner, catIdx, isGroupHeader, isGroupMember)
+    local cat = EUI_CategoryManager:GetCategories()[catIdx]
+    if not cat or cat.isEquipSet or cat.isVirtual then return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true)
     end)
 end
 
@@ -2013,7 +2016,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             if cat then
                                 EUI_CategoryManager:AssignItem(cursorItemID, cat._defaultName)
                                 ClearCursor()
-                                EUI_Bags:RefreshInventory()
+                                ns.RepaintShared()
                                 return
                             end
                         end
@@ -2487,7 +2490,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             EUI_CategoryManager:SaveState()
                         end
                         popup:Hide()
-                        EUI_Bags:RefreshInventory()
+                        ns.RepaintShared()
                     end)
 
                     -- EnableKeyboard and SetPropagateKeyboardInput are protected in

@@ -194,6 +194,15 @@ function ns.RefreshOpenBank()
     if bank then bank:RefreshBank() end
 end
 
+-- a change to what the bags and the bank share (the categories, their groups,
+-- order, collapse, filing and looks): repaint both windows and an open
+-- customization panel
+function ns.RepaintShared()
+    EUI_Bags:RefreshInventory()
+    ns.RefreshOpenBank()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
+end
+
 -------------------------------------------------------------------------------
 --  Assign Selection Mode: dim the screen, click an item to assign it to a category (mirrors Pin Selection Mode).
 -------------------------------------------------------------------------------

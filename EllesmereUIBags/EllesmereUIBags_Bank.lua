@@ -3396,6 +3396,24 @@ function BuildBankSidebar()
                 end
             end
 
+            -- a category or group row: the bags' category menu (one state for both windows)
+            if button == "RightButton" and self._catSel and not self._catSel.detail and ns.ShowCategoryMenu then
+                local CM = _G.EUI_CategoryManager
+                local group = self._catSel.group
+                if group then
+                    local first = CM:GetGroupMembers(group)[1]
+                    if first then ns.ShowCategoryMenu(self, first, true, false) end
+                else
+                    for ci, c in ipairs(CM:GetCategories()) do
+                        if c._defaultName == self._catSel.key then
+                            ns.ShowCategoryMenu(self, ci, false, c.groupName ~= nil)
+                            break
+                        end
+                    end
+                end
+                return
+            end
+
             if button == "LeftButton" then
                 if self._catSel then
                     -- Re-clicking a selected category steps back out of it.
@@ -3466,7 +3484,8 @@ function BuildBankSidebar()
         y = y - SIDEBAR_BTN_H - SIDEBAR_PAD
     end
 
-    local function RenderSidebarEntry(viewIdx, name, icon, count, isSelected, indent, catSel, isAtlas)
+    -- folded: a collapsed group's header, which gets the bags' expand arrow
+    local function RenderSidebarEntry(viewIdx, name, icon, count, isSelected, indent, catSel, isAtlas, folded)
         btnIdx = btnIdx + 1
         local btn = MakeSidebarBtn(btnIdx)
         btn._viewIdx = viewIdx
@@ -3502,6 +3521,18 @@ function BuildBankSidebar()
             btn._count:Show()
             btn._count:SetText(tostring(count))
         end
+        local showExpand = folded and not collapsed
+        if showExpand and not btn._expand then
+            btn._expand = ns.SidebarArrowButton(btn, EllesmereUI.L("Expand Group"))
+            btn._expand._icon:SetRotation(math.pi)
+            btn._expand:SetPoint("RIGHT", btn, "RIGHT", -30, 0)
+            btn._expand:SetScript("OnClick", function(self)
+                local sel = self:GetParent()._catSel
+                if sel and sel.group then ns.SetGroupCollapsed(sel.group, false) end
+            end)
+        end
+        if btn._expand then btn._expand:SetShown(showExpand or false) end
+        btn._label:SetPoint("RIGHT", btn, "RIGHT", showExpand and -46 or -30, 0)
 
         if isSelected then
             btn._indicator:SetColorTexture(ar, ag, ab, 1); btn._indicator:Show()
@@ -3689,12 +3720,22 @@ function BuildBankSidebar()
                         end
                         if total > 0 then
                             if not anyCat then anyCat = true; ShowDivider("_catDivider") end
+                            -- collapsed (shared with the bags): the header alone, lit
+                            -- while one of its hidden members is the selection
+                            local folded = ns.IsGroupCollapsed(cat.groupName)
+                            local holds = false
+                            if folded and _catSel and _catSel.key then
+                                for _, mi in ipairs(members) do
+                                    local mc = cats[mi]
+                                    if mc and mc._defaultName == _catSel.key then holds = true; break end
+                                end
+                            end
                             RenderSidebarEntry(nil, CM:GroupDisplayName(cat.groupName),
                                 (firstCat and firstCat.icon) or 134400, total,
-                                _catSel and _catSel.group == cat.groupName,
+                                (_catSel and _catSel.group == cat.groupName) or holds,
                                 0, { group = cat.groupName },
-                                firstCat and firstCat.isAtlas)
-                            for _, mi in ipairs(members) do
+                                firstCat and firstCat.isAtlas, folded)
+                            for _, mi in ipairs(folded and {} or members) do
                                 local mc = cats[mi]
                                 local n = mc and CountFor(mc) or 0
                                 if mc and n > 0 then

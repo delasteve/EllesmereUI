@@ -1026,7 +1026,7 @@ local function AddRecentOptions(root)
 end
 
 -- slot sub-headers in the gear categories (they were on the options page);
--- Compact Slot Groups only under the Grid display
+-- Compact Sub-Sections only under the Grid display
 local function AddSlotGroupOptions(root)
     local p = BP()
     local dc = p.bagDisabledCategories
@@ -1044,10 +1044,26 @@ local function AddSlotGroupOptions(root)
     bySlot.offTip = EllesmereUI.DisabledTooltip("Armor")
     local mode = p.bagDisplayMode
     if mode == "list" or mode == "compact" then return end
-    local compact = Switch(root, EllesmereUI.L("Compact Slot Groups"), function() return p.bagCompactArmorySlotGroups == true end,
-        Relayout("bagCompactArmorySlotGroups"), EllesmereUI.L("Places smaller slot groups side by side."))
-    compact.off = armorOff or p.bagArmoryGroupBySlot ~= true
-    compact.offTip = EllesmereUI.DisabledTooltip(armorOff and "Armor" or "Group Gear by Slot")
+    Switch(root, EllesmereUI.L("Compact Sub-Sections"), function() return p.bagCompactArmorySlotGroups == true end,
+        Relayout("bagCompactArmorySlotGroups"),
+        EllesmereUI.L("Places small sub-sections side by side: a group's categories, expansions and equip slots."))
+end
+
+-- a group's Split by Category: Default (All Bags' own), On or Off. The List and
+-- Compact displays draw groups merged
+local function AddSplitOptions(root, group)
+    local mode = BP().bagDisplayMode
+    if mode == "list" or mode == "compact" then return end
+    local function Word(v) return v and EllesmereUI.L("On") or EllesmereUI.L("Off") end
+    local choice = ns.SplitGroupChoice(group)
+    local e = root:CreateButton(EllesmereUI.L("Split by Category") .. (choice ~= nil and Dim(Word(choice)) or ""))
+    e.openKey = "split"
+    local function Is(v) return ns.SplitGroupChoice(group) == v end
+    local function Set(v) ns.SetSplitGroup(group, v) end
+    e:CreateRadio(Tint("default", EllesmereUI.L("Default")) .. Dim(Word(BP().bagSplitGroupsByCategory == true)),
+        function() return ns.SplitGroupChoice(group) == nil end, function() Set(nil) end)
+    e:CreateRadio(EllesmereUI.L("On"), Is, Set, true)
+    e:CreateRadio(EllesmereUI.L("Off"), Is, Set, false)
 end
 
 -- one All Bags section's Nest by Expansion: Default (All Bags' own), On or
@@ -1091,6 +1107,12 @@ local function FillMenu(root, row)
         local p = BP()
         Switch(root, EllesmereUI.L("Nest by Expansion"), function() return p.bagNestByExpansion == true end,
             function(v) p.bagNestByExpansion = v end, EllesmereUI.L("Groups each category's items by expansion."))
+        local mode = p.bagDisplayMode
+        if mode ~= "list" and mode ~= "compact" then
+            Switch(root, EllesmereUI.L("Split Groups by Category"), function() return p.bagSplitGroupsByCategory == true end,
+                function(v) p.bagSplitGroupsByCategory = v end,
+                EllesmereUI.L("Shows each category in a group as its own sub-section."))
+        end
         AddSlotGroupOptions(root)
         return
     end
@@ -1099,6 +1121,7 @@ local function FillMenu(root, row)
         if group then
             AddColorEntries(root, key, row)
             if ns.SetNestByExpansion then AddNestOptions(root, key, false) end
+            AddSplitOptions(root, group)
             local first = CM:GetGroupMembers(group)[1]
             if first and ns.AddCategoryMenu then ns.AddCategoryMenu(root, first, true) end
             return

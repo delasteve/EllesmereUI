@@ -1039,6 +1039,17 @@ local function MoveGroupCollapse(oldName, newName)
     if next(m) == nil then p.bagCollapsedGroups = nil end
 end
 
+-- a group's Split by Category (bagSplitGroupOverride) follows its name
+local function MoveGroupSplit(oldName, newName)
+    local p = BP()
+    local o = p.bagSplitGroupOverride
+    local v = o and o[oldName]
+    if v == nil then return end
+    o[oldName] = nil
+    if newName then o[newName] = v end
+    if next(o) == nil then p.bagSplitGroupOverride = nil end
+end
+
 -- Remove a category from its group.
 function CategoryManager:UngroupCategory(catIndex)
     local cats = self:GetCategories()
@@ -1053,11 +1064,13 @@ function CategoryManager:UngroupCategory(catIndex)
     if #remaining == 0 then
         MoveGroupNest(oldGroup)
         MoveGroupCollapse(oldGroup)
+        MoveGroupSplit(oldGroup)
     elseif #remaining == 1 then
         -- Only 1 member left, auto-disband
         cats[remaining[1]].groupName = nil
         MoveGroupNest(oldGroup)
         MoveGroupCollapse(oldGroup)
+        MoveGroupSplit(oldGroup)
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
@@ -1072,6 +1085,7 @@ function CategoryManager:DisbandGroup(groupName)
     end
     MoveGroupNest(groupName)
     MoveGroupCollapse(groupName)
+    MoveGroupSplit(groupName)
     self:SaveState()
 end
 
@@ -1084,6 +1098,7 @@ function CategoryManager:RenameGroup(oldName, newName)
     end
     MoveGroupNest(oldName, newName)
     MoveGroupCollapse(oldName, newName)
+    MoveGroupSplit(oldName, newName)
     self:SaveState()
 end
 

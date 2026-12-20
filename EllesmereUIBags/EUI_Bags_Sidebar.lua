@@ -1470,6 +1470,30 @@ function ns.SetNestByExpansion(key, v)
     EUI_Bags:RefreshInventory()
 end
 
+-- whether All Bags shows a group's categories as sub-sections: its own choice,
+-- saved by its name (bagSplitGroupOverride), else Split Groups by Category
+function ns.SplitGroup(group)
+    local p = BP()
+    local o = p.bagSplitGroupOverride
+    local v = o and o[group]
+    if v == nil then return p.bagSplitGroupsByCategory == true end
+    return v
+end
+
+-- a group's own choice: true, false, or nil for Default
+function ns.SplitGroupChoice(group)
+    local o = BP().bagSplitGroupOverride
+    return o and o[group]
+end
+
+function ns.SetSplitGroup(group, v)
+    local p = BP()
+    if type(p.bagSplitGroupOverride) ~= "table" then p.bagSplitGroupOverride = {} end
+    p.bagSplitGroupOverride[group] = v
+    if next(p.bagSplitGroupOverride) == nil then p.bagSplitGroupOverride = nil end
+    EUI_Bags:RefreshInventory()
+end
+
 -- a group whose members the sidebar hides, saved by its name (bagCollapsedGroups)
 function ns.IsGroupCollapsed(group)
     local m = group and BP().bagCollapsedGroups

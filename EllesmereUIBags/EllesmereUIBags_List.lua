@@ -983,13 +983,9 @@ function ns.RenderListView(win, items, opts)
         b.n = b.n + 1
         b.sell = b.sell + d._lvSell
     end
-    -- OneBag: a WoW Forever special bag (ns.SpecialBags) keeps a section of
-    -- its own, as the reagent bag does, after Main Bags.
-    local special = slotView == "one" and ns.SpecialBags() or nil
-    local function BagKey(bag)
-        if slotView == "one" and bag ~= 5 and not (special and special[bag]) then return "main" end
-        return bag
-    end
+    -- Slot views: the window's sections (win.SlotSection), by container
+    local _, sectionOf
+    if slotView then _, sectionOf = ns.SlotSectionKeys(win, slotView == "multi") end
     local pinnedSet, recentOn = opts.pinned, opts.recent ~= nil
     -- The Recent section is built apart, from the unmerged items, when only some
     -- copies of an item list (New Items Only, Show Picked-Up Amount) or picked-up
@@ -1041,9 +1037,9 @@ function ns.RenderListView(win, items, opts)
                     Add(opts.reagentView, d._lvSub, d)
                 end
             elseif slotView then
-                -- the keyring (bag -1, WoW Forever's Keyring category) is no bag of
-                -- OneBag or MultiBag
-                if (d.bag or 0) >= 0 then Add(BagKey(d.bag), "", d) end
+                -- a container in no section (the keyring) lists nowhere
+                local key = sectionOf[d.bag]
+                if key ~= nil then Add(key, "", d) end
             elseif view then
                 -- a virtual view: the group's position, "Other" (0) after the groups, and
                 -- our own Junk section for what the provider is never offered. As in All
@@ -1080,14 +1076,17 @@ function ns.RenderListView(win, items, opts)
     end
     if slotView and opts.emptySlots then
         for _, d in ipairs(opts.emptySlots) do
-            local b = GetBucket(BagKey(d.bag))
-            local sl = b.subs[""]
-            if not sl then
-                sl = { label = "" }
-                b.subs[""] = sl
-                b.subList[1] = sl
+            local key = sectionOf[d.bag]
+            if key ~= nil then
+                local b = GetBucket(key)
+                local sl = b.subs[""]
+                if not sl then
+                    sl = { label = "" }
+                    b.subs[""] = sl
+                    b.subList[1] = sl
+                end
+                sl[#sl + 1] = d
             end
-            sl[#sl + 1] = d
         end
     end
     -- Pinned first, category (or bag) order, Junk after the last saved category
@@ -1125,16 +1124,14 @@ function ns.RenderListView(win, items, opts)
             -- a group's section, or "Other" (the position after the last group)
             local g = view.groups[b.key]
             label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
-        elseif b.key == "main" then
-            local total = 0
-            for bag = 0, 4 do
-                if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
-            end
-            label, secKey = L("Main Bags"), "bagmain"
-            count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
-            label, secKey = ns.BagDisplayName(b.key), "bag" .. b.key
-            count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+            -- a section of the window's containers: its slots are theirs
+            local total = 0
+            for bag, key in pairs(sectionOf) do
+                if key == b.key then total = total + C_Container.GetContainerNumSlots(bag) end
+            end
+            label, secKey = win.SlotSectionName(b.key), "bag" .. b.key
+            count = "(" .. b.n .. " / " .. total .. ")"
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end

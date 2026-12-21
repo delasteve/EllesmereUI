@@ -754,6 +754,39 @@ end
 -- one pass over a window: gather, classify, then lay out its sidebar and items.
 -- win.key names it to the layout hold; win._holdWasOn: its last pass ran the
 -- hold, so an off pass drops the recording
+-- The bags' containers, in order: each { bag, kind }. kind: "bag" (counts in
+-- the footer's bag space), "reagent" (counts apart), "special" (counts in
+-- neither) or "keyring" (its items only, no empty slots). Each window lists its
+-- own (win.Containers); the gather below reads whatever it lists.
+local _bagContainers = {}
+function EUI_Bags.Containers()
+    local special = ns.SpecialBags()
+    -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
+    local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+    -- the keyring after the bags while its category is on (wow forever)
+    local keyring = KEYRING and BP().bagShowKeyring == true
+    local n = 0
+    for b = 0, keyring and 6 or 5 do
+        local bag = b == 6 and KEYRING or b
+        local restricted = special and special[bag]
+        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
+            -- The fifth slot is the reagent bag slot, so a bag that takes
+            -- materials counts there: a reagent bag (family 0) and a profession
+            -- bag alike. Only one that holds nothing but arrows (1), bullets (2)
+            -- or soul shards (4) stays out, as a special bag in slots 1-4 does.
+            local family = ns.FifthSlotFamily()
+            restricted = family == 1 or family == 2 or family == 4
+        end
+        n = n + 1
+        local c = _bagContainers[n] or {}
+        _bagContainers[n] = c
+        c.bag = bag
+        c.kind = (b == 6 and "keyring") or (restricted and "special") or (bag == 5 and "reagent") or "bag"
+    end
+    for i = n + 1, #_bagContainers do _bagContainers[i] = nil end
+    return _bagContainers
+end
+
 local function RefreshWindow(win)
     if not win:IsVisible() then return end
     ns.ApplySlotMetrics()
@@ -780,43 +813,30 @@ local function RefreshWindow(win)
 
     C_NewItems.ClearAll()
 
-    -- 1. Gather items from all bags (0-4 + reagent bag 5)
+    -- 1. Gather items from the window's containers (the bags': 0-4 + reagent bag 5)
     ReleaseAllSlotTables()
     local tempItems = {}
     local emptySlots = {}
     local regularUsed, regularTotal = 0, 0
     local reagentUsed, reagentTotal = 0, 0
     local special = ns.SpecialBags()
-    -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
-    local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
     -- the option read first: an off pass makes no Hold call
     local holdOn = BP().bagHoldLayout == true and ns.Hold.On(win.key)
 
-    -- the keyring after the bags while its category is on (wow forever)
-    local keyring = KEYRING and BP().bagShowKeyring == true
-    for b = 0, keyring and 6 or 5 do
-        local bag = b == 6 and KEYRING or b
+    for _, c in ipairs(win.Containers()) do
+        local bag, kind = c.bag, c.kind
         local numSlots = C_Container.GetContainerNumSlots(bag)
-        local restricted = (special and special[bag]) or b == 6
-        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
-            -- The fifth slot is the reagent bag slot, so a bag that takes
-            -- materials counts there: a reagent bag (family 0) and a profession
-            -- bag alike. Only one that holds nothing but arrows (1), bullets (2)
-            -- or soul shards (4) stays out, as a special bag in slots 1-4 does.
-            local family = ns.FifthSlotFamily()
-            restricted = family == 1 or family == 2 or family == 4
-        end
-        if bag == 5 and not restricted then
+        if kind == "reagent" then
             reagentTotal = numSlots
-        elseif not restricted then
+        elseif kind == "bag" then
             regularTotal = regularTotal + numSlots
         end
         for slot = 1, numSlots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info then
-                if bag == 5 and not restricted then
+                if kind == "reagent" then
                     reagentUsed = reagentUsed + 1
-                elseif not restricted then
+                elseif kind == "bag" then
                     regularUsed = regularUsed + 1
                 end
                 local itemLink = C_Container.GetContainerItemLink(bag, slot)
@@ -904,7 +924,7 @@ local function RefreshWindow(win)
                     d._isQuest, d._isQuestStarter = ns.GetSlotQuestFlags(bag, slot)
                 end
                 tempItems[#tempItems + 1] = d
-            elseif b ~= 6 then
+            elseif kind ~= "keyring" then
                 local d = AcquireSlotTable()
                 d.bag = bag; d.slot = slot
                 emptySlots[#emptySlots + 1] = d
@@ -1189,10 +1209,17 @@ local function RefreshWindow(win)
             S = #view.groups + 1 + (view.keepPinned and 1 or 0) + (view.keepRecent and 1 or 0)
                 + (EUI_CategoryManager:IsJunkMarkerEnabled() and 1 or 0)
         elseif selectedCategoryIndex == -2 then
-            -- MultiBag: one section per bag that has slots (+ reagent)
+            -- MultiBag: one section per container that has slots (+ reagent)
             n = #tempItems + #emptySlots
             S = 0
-            for bag = 0, 5 do if C_Container.GetContainerNumSlots(bag) > 0 then S = S + 1 end end
+            local _, sectionOf = ns.SlotSectionKeys(win, true)
+            local counted = {}
+            for bag, key in pairs(sectionOf) do
+                if not counted[key] and C_Container.GetContainerNumSlots(bag) > 0 then
+                    counted[key] = true
+                    S = S + 1
+                end
+            end
             if S < 1 then S = 1 end
         else
             -- OneBag / group view: a few sections (pinned/recent/main/reagent,

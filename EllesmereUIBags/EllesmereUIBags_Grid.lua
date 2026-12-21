@@ -103,6 +103,70 @@ function ns.BagDisplayName(bag)
     return (link and GetItemInfo(link)) or EllesmereUI.Lf("Bag %d", bag)
 end
 
+-- The bags' slot views (OneBag, MultiBag): the section a container's slots go
+-- in, nil for none. MultiBag: a section per bag. OneBag: the main bags as one
+-- ("main"); a WoW Forever special bag (ns.SpecialBags) and the reagent bag keep
+-- their own. The keyring (WoW Forever's Keyring category) is no bag of either.
+-- Each window sorts its own containers (win.SlotSection) and names the sections.
+function EUI_Bags.SlotSection(bag, isMulti)
+    if bag < 0 then return nil end
+    if isMulti or bag == 5 then return bag end
+    local special = ns.SpecialBags()
+    if special and special[bag] then return bag end
+    return "main"
+end
+-- a section's name (the List view's title) and its title with counts (the grid's)
+function EUI_Bags.SlotSectionName(key)
+    if key == "main" then return EllesmereUI.L("Main Bags") end
+    return ns.BagDisplayName(key)
+end
+function EUI_Bags.SlotSectionLabel(key, filled, total)
+    if key == "main" then return EllesmereUI.Lf("Main Bags (%d / %d)", filled, total) end
+    if key == 5 then return EllesmereUI.Lf("Reagent Bag (%d / %d)", filled, total) end
+    return ns.BagDisplayName(key) .. " (" .. filled .. " / " .. total .. ")"
+end
+
+-- A window's slot-view sections in its containers' order: keys, and sectionOf
+-- (container -> its section's key)
+local function SlotSectionKeys(win, isMulti)
+    local keys, sectionOf, seen = {}, {}, {}
+    for _, c in ipairs(win.Containers()) do
+        local key = win.SlotSection(c.bag, isMulti)
+        if key ~= nil then
+            sectionOf[c.bag] = key
+            if not seen[key] then
+                seen[key] = true
+                keys[#keys + 1] = key
+            end
+        end
+    end
+    return keys, sectionOf
+end
+ns.SlotSectionKeys = SlotSectionKeys
+
+-- The sections' slots: each { key, slots (items and empties in slot order), filled }
+local function SlotSections(win, items, empties, isMulti)
+    local keys, sectionOf = SlotSectionKeys(win, isMulti)
+    local list, byKey = {}, {}
+    for i, key in ipairs(keys) do
+        local sec = { key = key, slots = {}, filled = 0 }
+        list[i], byKey[key] = sec, sec
+    end
+    for _, d in ipairs(items) do
+        local sec = byKey[sectionOf[d.bag]]
+        if sec then
+            sec.slots[#sec.slots + 1] = d
+            sec.filled = sec.filled + 1
+        end
+    end
+    for _, d in ipairs(empties) do
+        local sec = byKey[sectionOf[d.bag]]
+        if sec then sec.slots[#sec.slots + 1] = d end
+    end
+    for _, sec in ipairs(list) do table.sort(sec.slots, BySlot) end
+    return list
+end
+
 local ArmorySlotGroupingEnabled = ns.ArmorySlotGroupingEnabled
 local IsArmoryGearCategory = ns.IsArmoryGearCategory
 local IsGearOnlyGroup = ns.IsGearOnlyGroup
@@ -1272,74 +1336,22 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 RenderButton(btn, data, slotIdx, col, row, x, y, columns, true)
             end
         end
-        local function RenderBagGrid(label, slotList)
+        -- flush: no gap after it (the reagent bag's, the bags' last)
+        local function RenderBagGrid(label, slotList, flush)
             if #slotList == 0 then return end
             if compactOn then ns.CompactBagsSlots(label, slotList); return end
             headerIdx = headerIdx + 1
             local hdr = GetOrCreateCatHeader(headerIdx)
             hdr:SetParent(child)
             curY = RenderBagSection(child, hdr, label, slotList, columns, startX, curY, PaintBagSlot)
+            if flush then curY = curY + 6 end
         end
 
-        -- One bag's items + empties as a section titled with the bag's name, in
-        -- slot order (MultiBag's bags, OneBag's special bags).
-        local BagDisplayName = ns.BagDisplayName
-        local function RenderOneBag(bag)
-            local bagList, bagFilled = BagSectionSlots(tempItems, emptySlots, bag)
-            if #bagList > 0 then
-                RenderBagGrid(BagDisplayName(bag) .. " (" .. bagFilled .. " / " .. #bagList .. ")", bagList)
-            end
-        end
-
-        if not isMulti then
-            -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
-            -- special bag (ns.SpecialBags) gets its own section after it. The
-            -- keyring (bag -1, the Keyring category's items) is no bag of it.
-            local special = ns.SpecialBags()
-            local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
-                return bag >= 0 and bag ~= 5 and not (special and special[bag])
-            end)
-            RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
-            if special then
-                for bag = 1, 4 do
-                    if special[bag] then RenderOneBag(bag) end
-                end
-            end
-        else
-            -- MultiBag: one section per equipped bag (0-4)
-            for bag = 0, 4 do RenderOneBag(bag) end
-        end
-
-        -- Reagent Bag (5): items + empties from bag 5
-        local reagentSlotList, reagFilled = BagSectionSlots(tempItems, emptySlots, 5)
-        if #reagentSlotList > 0 then
-            local reagLabel = EllesmereUI.Lf("Reagent Bag (%d / %d)", reagFilled, #reagentSlotList)
-            if compactOn then
-                ns.CompactBagsSlots(reagLabel, reagentSlotList)
-            else
-            headerIdx = headerIdx + 1
-            local reagHdr = GetOrCreateCatHeader(headerIdx)
-            reagHdr:SetParent(child)
-            reagHdr:ClearAllPoints()
-            reagHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            reagHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
-            reagHdr._label:SetText(reagLabel)
-            reagHdr:Show()
-            curY = curY - 22
-
-            for i, data in ipairs(reagentSlotList) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then  -- nil during combat (avoids minting tainted secure buttons)
-                    btn:GetParent():SetParent(child)
-                    local col = (i - 1) % columns
-                    local row = math.floor((i - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns, true)
-                end
-            end
-            local reagRows = math.ceil(#reagentSlotList / columns)
-            curY = curY - (reagRows * (SLOT_SIZE + SPACING))
-            end -- compact vs grid
+        -- OneBag: the window's containers merged into its sections (the bags':
+        -- Main Bags, then a WoW Forever special bag's own, then the Reagent
+        -- Bag); MultiBag: a section per container. Each in slot order.
+        for _, sec in ipairs(SlotSections(win, tempItems, emptySlots, isMulti)) do
+            RenderBagGrid(win.SlotSectionLabel(sec.key, sec.filled, #sec.slots), sec.slots, sec.key == 5)
         end
 
     elseif selectedCategoryIndex == 0 and not selectedGroupName then

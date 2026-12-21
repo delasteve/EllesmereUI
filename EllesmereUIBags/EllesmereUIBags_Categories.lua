@@ -633,10 +633,26 @@ local function Blocked(blk, cat, itemID)
     return s and s[itemID] or false
 end
 
--- a custom category's rules (profile bagCategoryRules: key -> rule),
--- every one set must hold: ilvlMin / ilvlMax (gear only), quality (set of
--- qualities), bind ("boe": not bound yet, "warbound"), expansion, classID with
--- subClassID, name (contains, any case)
+-- a rule's names ({ text, how }, any case): how "starts", "ends", "exact"
+-- (the whole name) or nil (contains)
+local function NameHit(lname, n)
+    local t = n.text:lower()
+    if n.how == "starts" then return lname:sub(1, #t) == t end
+    if n.how == "ends" then return t == "" or lname:sub(-#t) == t end
+    if n.how == "exact" then return lname == t end
+    return lname:find(t, 1, true) ~= nil
+end
+local function NamesMatch(names, every, lname)
+    for _, n in ipairs(names) do
+        if NameHit(lname, n) ~= (every == true) then return not every end
+    end
+    return every == true
+end
+
+-- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
+-- (gear only), quality (set of qualities), bind ("boe": not bound yet,
+-- "warbound"), expansion, classID with subClassID, names (any of them, or
+-- every one with namesAll), name (the older single contains)
 local ruleLoc = ItemLocation and ItemLocation:CreateEmpty()
 local function RuleMatch(r, itemLink, bag, slot, quality)
     if r.quality then
@@ -655,10 +671,11 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         lvl = lvl or C_Item.GetDetailedItemLevelInfo(itemLink)
         if not lvl or (r.ilvlMin and lvl < r.ilvlMin) or (r.ilvlMax and lvl > r.ilvlMax) then return false end
     end
-    if r.name or r.bind or r.expansion then
+    if r.name or r.names or r.bind or r.expansion then
         local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType, expansion = C_Item.GetItemInfo(itemLink)
         if not name then return false end
         if r.name and not name:lower():find(r.name:lower(), 1, true) then return false end
+        if r.names and r.names[1] and not NamesMatch(r.names, r.namesAll, name:lower()) then return false end
         if r.expansion and expansion ~= r.expansion then return false end
         if r.bind then
             local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
@@ -670,6 +687,66 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         end
     end
     return true
+end
+
+-- whether a rule holds a condition (a subclass without its class, or an empty
+-- quality or name list, is none: such a rule would match every item)
+local function HasConditions(r)
+    return r.ilvlMin ~= nil or r.ilvlMax ~= nil or (r.quality ~= nil and next(r.quality) ~= nil)
+        or r.bind ~= nil or r.expansion ~= nil or r.classID ~= nil
+        or r.name ~= nil or (r.names ~= nil and r.names[1] ~= nil)
+end
+
+-- a custom category's rule set (profile bagCategoryRuleSets: key -> set): all
+-- (one rule), any and none (lists of rules). An item files here when it
+-- matches all, one of any, and none of none; all or any must hold something.
+-- A key with only the older bagCategoryRules (one rule) has it as its all
+local legacySets = setmetatable({}, { __mode = "k" })
+local function RuleSet(p, key)
+    local sets = p.bagCategoryRuleSets
+    local set = sets and sets[key]
+    if set then return set end
+    local r = p.bagCategoryRules
+    r = r and r[key]
+    if not (r and HasConditions(r)) then return nil end
+    set = legacySets[r]
+    if not set then
+        set = { all = r }
+        legacySets[r] = set
+    end
+    return set
+end
+
+local function SetMatch(set, itemLink, bag, slot, quality)
+    local held = false
+    local all = set.all
+    if all and HasConditions(all) then
+        if not RuleMatch(all, itemLink, bag, slot, quality) then return false end
+        held = true
+    end
+    if set.any then
+        local some, hit = false, false
+        for _, r in ipairs(set.any) do
+            if HasConditions(r) then
+                some = true
+                if RuleMatch(r, itemLink, bag, slot, quality) then hit = true; break end
+            end
+        end
+        if some and not hit then return false end
+        held = held or some
+    end
+    if not held then return false end
+    if set.none then
+        for _, r in ipairs(set.none) do
+            if HasConditions(r) and RuleMatch(r, itemLink, bag, slot, quality) then return false end
+        end
+    end
+    return true
+end
+
+-- a category's rule set (nil: none), the older single rule as its all
+function CategoryManager:RuleSet(key)
+    return RuleSet(BP(), key)
 end
 
 -- Classify a single item. Returns category index (1-based) or nil for empty slots.
@@ -714,11 +791,11 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     end
 
     -- custom categories' rules, in list order (nothing to check without any)
-    local rules = p.bagCategoryRules
-    if rules and next(rules) then
+    local sets, rules = p.bagCategoryRuleSets, p.bagCategoryRules
+    if (sets and next(sets)) or (rules and next(rules)) then
         for i, cat in ipairs(cats) do
-            local r = rules[cat._defaultName]
-            if r and next(r) and not (blk and Blocked(blk, cat, itemID)) and RuleMatch(r, itemLink, bag, slot, quality) then
+            local set = RuleSet(p, cat._defaultName)
+            if set and not (blk and Blocked(blk, cat, itemID)) and SetMatch(set, itemLink, bag, slot, quality) then
                 return i
             end
         end
@@ -1237,7 +1314,7 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock" }) do
         local m = p[field]
         local v
         if type(m) == "table" then v = m[from] end
@@ -1271,9 +1348,12 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         p.bagCategoryBlock[key] = nil
         if next(p.bagCategoryBlock) == nil then p.bagCategoryBlock = nil end
     end
-    if p.bagCategoryRules then
-        p.bagCategoryRules[key] = nil
-        if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
+    for _, field in ipairs({ "bagCategoryRules", "bagCategoryRuleSets" }) do
+        local m = p[field]
+        if m then
+            m[key] = nil
+            if next(m) == nil then p[field] = nil end
+        end
     end
     -- its key comes back on the next new category: that one starts plain
     for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule" }) do

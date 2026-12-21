@@ -752,33 +752,95 @@ local function AddList(root, key, white)
     end
 end
 
--- a custom category's rules (profile bagCategoryRules, by key, like the
--- categories; the category manager checks them): every one set must hold
-local function Rules(key)
-    local all = BP().bagCategoryRules
-    return all and all[key] or NO_LIST
+-- a custom category's rule set (profile bagCategoryRuleSets, by key, like the
+-- categories; the category manager checks them): Must Match All (one rule),
+-- Match Any Of and Must Not Match (lists of rules). A rule: every condition
+-- set must hold
+local function ReadSet(key)
+    return _G.EUI_CategoryManager:RuleSet(key) or NO_LIST
 end
-local function SetRule(key, field, v)
+
+-- a rule's names, the older single name as one that contains
+local function Names(r)
+    return r.names or (r.name and { { text = r.name } }) or NO_LIST
+end
+
+-- the rule at where ("all", or "any" / "none" with its index i) of a set
+local function RuleAt(set, where, i)
+    if where == "all" then
+        set.all = set.all or {}
+        return set.all
+    end
+    return set[where] and set[where][i]
+end
+
+-- changes a category's rule set: fn(set). the older single rule becomes its
+-- Must Match All first. an empty rule in a list stays for its conditions
+local function EditSet(key, fn)
     local p = BP()
-    local all = p.bagCategoryRules or {}
-    p.bagCategoryRules = all
-    local r = all[key] or {}
-    all[key] = r
-    r[field] = v
-    if field == "classID" then r.subClassID = nil end
-    if next(r) == nil then all[key] = nil end
-    if next(all) == nil then p.bagCategoryRules = nil end
+    local sets = p.bagCategoryRuleSets or {}
+    local set = sets[key]
+    if not set then
+        local old = p.bagCategoryRules and p.bagCategoryRules[key]
+        local all = old and CopyTable(old) or {}
+        if all.name then all.names, all.name = { { text = all.name } }, nil end
+        set = { all = all }
+        if old then
+            p.bagCategoryRules[key] = nil
+            if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
+        end
+    end
+    fn(set)
+    local function Tidy(r)
+        if r.names and not r.names[1] then r.names = nil end
+        if not r.names then r.namesAll = nil end
+        if not r.classID then r.subClassID = nil end
+        if r.quality and next(r.quality) == nil then r.quality = nil end
+    end
+    if set.all then
+        Tidy(set.all)
+        if next(set.all) == nil then set.all = nil end
+    end
+    for _, where in ipairs({ "any", "none" }) do
+        local list = set[where]
+        if list then
+            for _, r in ipairs(list) do Tidy(r) end
+            if not list[1] then set[where] = nil end
+        end
+    end
+    sets[key] = next(set) and set or nil
+    p.bagCategoryRuleSets = next(sets) and sets or nil
     _G.EUI_CategoryManager:FilingChanged()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
     Paint()
 end
 
-local function AskRule(key, field, title, numeric)
-    local cur = Rules(key)[field]
+-- how a name matches, as the menu says it
+local NAME_HOW = { "contains", "starts", "ends", "exact" }
+local function HowText(how)
+    if how == "starts" then return EllesmereUI.L("Starts With") end
+    if how == "ends" then return EllesmereUI.L("Ends With") end
+    if how == "exact" then return EllesmereUI.L("Exact") end
+    return EllesmereUI.L("Contains")
+end
+
+-- asks for an item level (numeric) or a name's text, then done(value, how).
+-- initial: text it starts with, selected (a name's own when changing it).
+-- how: a name's match type, picked in the popup with the text
+local function AskValue(title, cur, numeric, done, initial, how)
+    local choices
+    if how then
+        choices = {}
+        for i, h in ipairs(NAME_HOW) do choices[i] = { value = h, label = HowText(h) } end
+    end
     EllesmereUI:ShowInputPopup({
         title = title,
-        message = numeric and EllesmereUI.L("Item level:") or EllesmereUI.L("Text the item's name contains:"),
+        initialText = initial,
+        selectText = initial ~= nil,
+        choices = choices,
+        choice = how,
+        message = numeric and EllesmereUI.L("Item level:") or EllesmereUI.L("Text to look for in the item's name:"),
         placeholder = cur and tostring(cur) or (numeric and "600" or ""),
         confirmText = "Set",
         maxLetters = numeric and 4 or 40,
@@ -787,9 +849,9 @@ local function AskRule(key, field, title, numeric)
             if numeric and not tonumber(text) then return EllesmereUI.L("Enter a number") end
             if text == "" then return EllesmereUI.L("Enter some text") end
         end,
-        onConfirm = function(text)
+        onConfirm = function(text, _, picked)
             text = strtrim(text)
-            SetRule(key, field, numeric and math.floor(tonumber(text)) or text)
+            done(numeric and math.floor(tonumber(text)) or text, picked)
         end,
     })
 end
@@ -836,34 +898,128 @@ local RULE_COLORS = {
 }
 local function Tint(kind, text, pale) return "|c" .. RULE_COLORS[kind][pale and 2 or 1] .. text .. "|r" end
 
--- the rules as a nested entry: each rule shows its value, and its x clears it
-local function AddRules(root, key)
-    local r = Rules(key)
-    local n = 0
-    for _ in pairs(r) do n = n + 1 end
-    if r.subClassID then n = n - 1 end
-    local sub = root:CreateButton(EllesmereUI.L("Rules") .. Dim(n))
-    sub.openKey = "rules"
-    local function Clear(field) return function() SetRule(key, field, nil) end end
+-- a rule in words, for its entry and the Rules tooltip
+local function Describe(r)
+    local parts = {}
+    if r.ilvlMin then parts[#parts + 1] = EllesmereUI.Lf("item level %1$s or more", r.ilvlMin) end
+    if r.ilvlMax then parts[#parts + 1] = EllesmereUI.Lf("item level %1$s or less", r.ilvlMax) end
+    if r.quality then
+        local q = {}
+        for v = 0, 7 do
+            if r.quality[v] and _G["ITEM_QUALITY" .. v .. "_DESC"] then q[#q + 1] = _G["ITEM_QUALITY" .. v .. "_DESC"] end
+        end
+        if q[1] then parts[#parts + 1] = table.concat(q, "/") end
+    end
+    if r.bind then
+        parts[#parts + 1] = r.bind == "boe" and EllesmereUI.L("Bind on Equip") or EllesmereUI.L("Warbound")
+    end
+    if r.expansion then
+        for _, it in ipairs(ExpList()) do if it.id == r.expansion then parts[#parts + 1] = it.name end end
+    end
+    if r.classID then
+        for _, c in ipairs(ClassList()) do
+            if c.id == r.classID then
+                local t = c.name
+                for _, s in ipairs(c.subs) do if s.id == r.subClassID then t = s.name end end
+                parts[#parts + 1] = t
+            end
+        end
+    end
+    local names = Names(r)
+    if names[1] then
+        local t = {}
+        for _, n in ipairs(names) do
+            if n.how == "starts" then
+                t[#t + 1] = EllesmereUI.Lf("name starts with %1$s", n.text)
+            elseif n.how == "ends" then
+                t[#t + 1] = EllesmereUI.Lf("name ends with %1$s", n.text)
+            elseif n.how == "exact" then
+                t[#t + 1] = EllesmereUI.Lf("name is %1$s", n.text)
+            else
+                t[#t + 1] = EllesmereUI.Lf("name contains %1$s", n.text)
+            end
+        end
+        local join = r.namesAll and EllesmereUI.L("and") or EllesmereUI.L("or")
+        parts[#parts + 1] = table.concat(t, " " .. join .. " ")
+    end
+    return parts[1] and table.concat(parts, ", ") or nil
+end
 
-    local e = sub:CreateButton(Tint("ilvl", EllesmereUI.L("Item Level At Least")) .. (r.ilvlMin and Dim(r.ilvlMin) or ""),
-        function() AskRule(key, "ilvlMin", EllesmereUI.L("Item Level At Least"), true) end)
-    e.keep, e.remove = true, r.ilvlMin and Clear("ilvlMin") or nil
-    e = sub:CreateButton(Tint("ilvl", EllesmereUI.L("Item Level At Most")) .. (r.ilvlMax and Dim(r.ilvlMax) or ""),
-        function() AskRule(key, "ilvlMax", EllesmereUI.L("Item Level At Most"), true) end)
-    e.keep, e.remove = true, r.ilvlMax and Clear("ilvlMax") or nil
+-- how many conditions a rule holds (its type's subclass and its names'
+-- any / every are part of another)
+local function CountConditions(r)
+    local n = 0
+    for field in pairs(r) do
+        if field ~= "subClassID" and field ~= "namesAll" then n = n + 1 end
+    end
+    return n
+end
+
+-- the Rules entry's tooltip: the whole set in words
+local function Summary(set)
+    local BULLET = "\n  \226\128\162 "
+    local all = set.all and Describe(set.all)
+    local function Listed(list)
+        local out = {}
+        for _, r in ipairs(list or NO_LIST) do out[#out + 1] = Describe(r) end
+        return out
+    end
+    local any, none = Listed(set.any), Listed(set.none)
+    if not (all or any[1]) then
+        return EllesmereUI.L("Add a condition to Must Match All, or a rule to Match Any Of. Must Not Match alone files nothing.")
+    end
+    local text = EllesmereUI.L("Items go here when they match:")
+    if all then text = text .. BULLET .. all end
+    if any[1] then
+        text = text .. "\n" .. EllesmereUI.L("Any one of these:") .. BULLET .. table.concat(any, BULLET)
+    end
+    if none[1] then
+        text = text .. "\n" .. EllesmereUI.L("None of these:") .. BULLET .. table.concat(none, BULLET)
+    end
+    return text
+end
+
+-- a rule's conditions: the ones set (each shows its value, its x clears it),
+-- then Add Condition with the rest. where / i: the rule in the set; pre: the
+-- entries' open keys (an entry stays open when it moves out of Add Condition)
+local function AddConditions(parent, key, where, i, r, pre)
+    local function Edit(fn)
+        EditSet(key, function(set)
+            local c = RuleAt(set, where, i)
+            if c then fn(c) end
+        end)
+    end
+    local function Set(field, v)
+        Edit(function(c)
+            c[field] = v
+            if field == "classID" then c.subClassID = nil end
+        end)
+    end
+    local function Clear(field) return function() Set(field, nil) end end
+    local add = NewRec()
+    add.text, add.openKey = EllesmereUI.L("Add Condition"), pre .. ".add"
+    local function To(on) return on and parent or add end
+
+    local function Level(field, label)
+        local e = To(r[field]):CreateButton(Tint("ilvl", label) .. (r[field] and Dim(r[field]) or ""),
+            function() AskValue(label, r[field], true, function(v) Set(field, v) end) end)
+        e.keep, e.remove = true, r[field] and Clear(field) or nil
+    end
+    Level("ilvlMin", EllesmereUI.L("Item Level At Least"))
+    Level("ilvlMax", EllesmereUI.L("Item Level At Most"))
 
     -- quality: any of the ticked ones
     local qn = 0
     for _ in pairs(r.quality or NO_LIST) do qn = qn + 1 end
-    local q = sub:CreateButton(Tint("quality", EllesmereUI.L("Quality")) .. (qn > 0 and Dim(qn) or ""))
-    q.openKey, q.remove = "r.quality", r.quality and Clear("quality") or nil
+    local q = To(qn > 0):CreateButton(Tint("quality", EllesmereUI.L("Quality")) .. (qn > 0 and Dim(qn) or ""))
+    q.openKey, q.remove = pre .. ".quality", r.quality and Clear("quality") or nil
     local function QIs(v) return r.quality and r.quality[v] or false end
     local function QSet(v)
-        local set = {}
-        for k in pairs(r.quality or NO_LIST) do set[k] = true end
-        set[v] = not set[v] or nil
-        SetRule(key, "quality", next(set) and set or nil)
+        Edit(function(c)
+            local qs = c.quality or {}
+            qs[v] = not qs[v] or nil
+            c.quality = next(qs) and qs or nil
+        end)
     end
     for v = 0, 7 do
         local name = _G["ITEM_QUALITY" .. v .. "_DESC"]
@@ -878,11 +1034,11 @@ local function AddRules(root, key)
         local cur = r[field]
         local curName
         for _, it in ipairs(items) do if it.id == cur then curName = it.name end end
-        local s = sub:CreateButton(Tint(kind, label) .. (curName and Dim(curName) or ""))
-        s.openKey, s.remove = "r." .. field, cur ~= nil and Clear(field) or nil
+        local s = To(cur ~= nil):CreateButton(Tint(kind, label) .. (curName and Dim(curName) or ""))
+        s.openKey, s.remove = pre .. "." .. field, cur ~= nil and Clear(field) or nil
         local function Is(v) return r[field] == v end
-        local function Set(v) SetRule(key, field, r[field] ~= v and v or nil) end
-        for _, it in ipairs(items) do s:CreateRadio(Tint(kind, it.name, true), Is, Set, it.id) end
+        local function Pick(v) Set(field, r[field] ~= v and v or nil) end
+        for _, it in ipairs(items) do s:CreateRadio(Tint(kind, it.name, true), Is, Pick, it.id) end
     end
     OneOf("bind", EllesmereUI.L("Binding"), {
         { id = "boe", name = EllesmereUI.L("Bind on Equip") },
@@ -901,24 +1057,119 @@ local function AddRules(root, key)
             for _, s in ipairs(c.subs) do if s.id == r.subClassID then curName = s.name end end
         end
     end
-    local t = sub:CreateButton(Tint("type", EllesmereUI.L("Item Type")) .. (curName and Dim(curName) or ""))
-    t.openKey, t.remove = "r.type", r.classID and Clear("classID") or nil
+    local t = To(r.classID ~= nil):CreateButton(Tint("type", EllesmereUI.L("Item Type")) .. (curName and Dim(curName) or ""))
+    t.openKey, t.remove = pre .. ".type", r.classID and Clear("classID") or nil
     for _, c in ipairs(cls) do
         local ce = t:CreateButton(Tint("type", c.name, true) .. (r.classID == c.id and Dim("*") or ""))
-        ce.openKey = "r.type." .. c.id
+        ce.openKey = pre .. ".type." .. c.id
         local function Is(s) return r.classID == c.id and r.subClassID == (s or nil) end
-        local function Set(s)
-            if Is(s) then SetRule(key, "classID", nil); return end
-            SetRule(key, "classID", c.id)
-            if s then SetRule(key, "subClassID", s) end
+        local function Pick(s)
+            local off = Is(s)
+            Edit(function(cc)
+                cc.classID = not off and c.id or nil
+                cc.subClassID = not off and s or nil
+            end)
         end
-        ce:CreateRadio(Tint("type", EllesmereUI.L("Any"), true), function() return Is(false) end, function() Set(false) end)
-        for _, s in ipairs(c.subs) do ce:CreateRadio(Tint("type", s.name, true), Is, Set, s.id) end
+        ce:CreateRadio(Tint("type", EllesmereUI.L("Any"), true), function() return Is(false) end, function() Pick(false) end)
+        for _, s in ipairs(c.subs) do ce:CreateRadio(Tint("type", s.name, true), Is, Pick, s.id) end
     end
 
-    e = sub:CreateButton(Tint("name", EllesmereUI.L("Name Contains")) .. (r.name and Dim(r.name) or ""),
-        function() AskRule(key, "name", EllesmereUI.L("Name Contains")) end)
-    e.keep, e.remove = true, r.name and Clear("name") or nil
+    -- names: each contains, starts or ends with its text; any of them, or every one
+    local names = Names(r)
+    local function AddName()
+        AskValue(EllesmereUI.L("Add Name"), nil, false, function(text, how)
+            Edit(function(c)
+                c.names = c.names or {}
+                c.names[#c.names + 1] = { text = text, how = how ~= "contains" and how or nil }
+            end)
+        end, nil, "contains")
+    end
+    if not names[1] then
+        local e = add:CreateButton(Tint("name", EllesmereUI.L("Name")), AddName)
+        e.keep = true
+    else
+        local ne = parent:CreateButton(Tint("name", EllesmereUI.L("Name")) .. Dim(#names))
+        ne.openKey, ne.remove = pre .. ".names", Clear("names")
+        if names[2] then
+            ne:CreateRadio(EllesmereUI.L("Any Name Matches"), function() return not r.namesAll end,
+                function() Set("namesAll", nil) end)
+            ne:CreateRadio(EllesmereUI.L("Every Name Matches"), function() return r.namesAll == true end,
+                function() Set("namesAll", true) end)
+        end
+        for j, n in ipairs(names) do
+            local e = ne:CreateButton(Tint("name", n.text, true) .. Dim(HowText(n.how)))
+            e.openKey = pre .. ".names." .. j
+            e.remove = function() Edit(function(c) if c.names then table.remove(c.names, j) end end) end
+            local function Is(how) return (n.how or "contains") == how end
+            local function Pick(how)
+                Edit(function(c)
+                    if c.names[j] then c.names[j].how = how ~= "contains" and how or nil end
+                end)
+            end
+            for _, how in ipairs(NAME_HOW) do e:CreateRadio(HowText(how), Is, Pick, how) end
+            e:CreateDivider()
+            local change = e:CreateButton(EllesmereUI.L("Change Text"), function()
+                AskValue(EllesmereUI.L("Change Text"), nil, false, function(text, how)
+                    Edit(function(c)
+                        local m = c.names and c.names[j]
+                        if m then m.text, m.how = text, how ~= "contains" and how or nil end
+                    end)
+                end, n.text, n.how or "contains")
+            end)
+            change.keep = true
+        end
+        local a = ne:CreateButton(EllesmereUI.L("Add Name"), AddName)
+        a.keep = true
+    end
+
+    if add.list[1] then parent.list[#parent.list + 1] = add end
+end
+
+-- Match Any Of or Must Not Match: its rules (a count; open, its conditions and
+-- a move to the other list; its x removes it; its words on hover), then Add Rule
+local function AddRuleList(root, key, set, where, label, other, moveLabel)
+    local list = set[where] or NO_LIST
+    local sub = root:CreateButton(label .. Dim(#list))
+    sub.openKey = "r." .. where
+    for i, r in ipairs(list) do
+        local e = sub:CreateButton(EllesmereUI.Lf("Rule %1$s", i) .. Dim(CountConditions(r)))
+        e.openKey = "r." .. where .. "." .. i
+        e.tip = Describe(r) or EllesmereUI.L("No conditions yet.")
+        e.remove = function() EditSet(key, function(s) table.remove(s[where], i) end) end
+        AddConditions(e, key, where, i, r, e.openKey)
+        e:CreateDivider()
+        local m = e:CreateButton(moveLabel, function()
+            EditSet(key, function(s)
+                local moved = table.remove(s[where], i)
+                s[other] = s[other] or {}
+                s[other][#s[other] + 1] = moved
+            end)
+        end)
+        m.keep = true
+    end
+    local add = sub:CreateButton(EllesmereUI.L("Add Rule"), function()
+        EditSet(key, function(s)
+            s[where] = s[where] or {}
+            s[where][#s[where] + 1] = {}
+            subOpen["r." .. where .. "." .. #s[where]] = true
+        end)
+    end)
+    add.keep = true
+end
+
+-- the rules as a nested entry: Must Match All, Match Any Of and Must Not
+-- Match, each its own list. its tooltip says the whole set in words
+local function AddRules(root, key)
+    local set = ReadSet(key)
+    local all = set.all or NO_LIST
+    local n = CountConditions(all) + #(set.any or NO_LIST) + #(set.none or NO_LIST)
+    local sub = root:CreateButton(EllesmereUI.L("Rules") .. Dim(n))
+    sub.openKey, sub.tip = "rules", Summary(set)
+    local allSub = sub:CreateButton(EllesmereUI.L("Must Match All") .. Dim(CountConditions(all)))
+    allSub.openKey = "r.all.list"
+    AddConditions(allSub, key, "all", nil, all, "r.all")
+    AddRuleList(sub, key, set, "any", EllesmereUI.L("Match Any Of"), "none", EllesmereUI.L("Move to Must Not Match"))
+    AddRuleList(sub, key, set, "none", EllesmereUI.L("Must Not Match"), "any", EllesmereUI.L("Move to Match Any Of"))
 end
 
 -- pinned and recent items' own switches (they were on the options page)
@@ -2268,6 +2519,7 @@ Paint = function()
                     o.arrow:SetAlpha(e.off and 0.15 or 0.4)
                     o.x:SetShown(e.remove ~= nil)
                     o.x:SetPoint("RIGHT", nested and -28 or -13, 0)
+                    o.label:SetPoint("RIGHT", (nested and e.remove) and -42 or -30, 0)
                     local open = nested and not e.off and subOpen[e.openKey or e.text]
                     o.arrow:SetRotation(open and math.pi / 2 or math.pi)
                     if e.set then

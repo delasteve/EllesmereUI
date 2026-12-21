@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_BankWindow.lua
 --
---  The retail bank as a second window on the bags' layout code: the same
+--  The bank as a second window on the bags' layout code: the same
 --  sidebar, categories, grid, Compact and List displays, with the bank's own
 --  containers (its tabs) and views. Each bank (the character's and the
 --  Warband's) has three views: All Items (by category), One (its tabs as one
@@ -10,12 +10,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  on them are the bags' own, one state for both windows.
 --
 --  The bank's frame, header, footer, deposit routing and tab settings stay in
---  EllesmereUIBags_Bank.lua (ns._bank). WoW Forever keeps that file's own
---  renderer for now.
+--  EllesmereUIBags_Bank.lua (ns._bank). WoW Forever has no Warband bank, so
+--  its views are the character bank's three; its bank bag slots (the Bags
+--  button) and the free base tab's prompt stay in that file.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 local EUI = EllesmereUI
-if EUI.IS_FOREVER then return end
 local I, B = ns._bagsInternals, ns._bank
 if not I or I.broken or not B then return end
 
@@ -240,8 +240,11 @@ function ns.BankViewToggles()
     local list = {}
     for _, k in ipairs(ViewOrder()) do
         local v = VIEWS[k]
-        list[#list + 1] = { key = k, label = VIEW_LABELS[k](), icon = v.icon, on = ViewShown(k),
-            enabled = not ViewShown(k) or OtherShown(k), toggle = function() ToggleView(k) end }
+        -- WoW Forever: no Warband bank, so no Warband views to show or hide
+        if not (v.warband and EUI.IS_FOREVER) then
+            list[#list + 1] = { key = k, label = VIEW_LABELS[k](), icon = v.icon, on = ViewShown(k),
+                enabled = not ViewShown(k) or OtherShown(k), toggle = function() ToggleView(k) end }
+        end
     end
     return list
 end
@@ -373,8 +376,8 @@ function W.SidebarTop(displayList)
         local anchor = ViewShown(w and "bank:wtabs" or "bank:tabs") and (w and "bank:wtabs" or "bank:tabs") or last[w]
         if k == anchor then Tabs(w) end
     end
-    -- the Warband bank with no tab yet: its first one to buy
-    if not hasWarband and CanBuy(Enum.BankType.Account) then
+    -- the Warband bank with no tab yet: its first one to buy (none on WoW Forever)
+    if not hasWarband and not EUI.IS_FOREVER and CanBuy(Enum.BankType.Account) then
         Row(BUY_ROW - 1, L("Buy Warbank Tab"), 133784)
     end
 end
@@ -441,10 +444,13 @@ end
 function W:RefreshInventory()
     if not self:IsVisible() then return end
     if #B.Tabs() == 0 then B.Discover() end
+    local noTab = #B.Tabs() == 0
     if not self._sidebar then
         I.CreateSidebar(self)
         I.CreateBagScrollFrame(self)
     end
+    -- WoW Forever: a bank with no tab yet offers its free base tab
+    B.BaseTabPrompt(noTab)
     -- the portable warbank holds no character tabs; a locked warbank none of its own
     if B.WarbandOnly() then
         sel.account = true
@@ -458,7 +464,7 @@ function W:RefreshInventory()
     B.NotifyTSM()
     I.RefreshWindow(self)
     PlaceBuyButtons()
-    self:UpdateDepositButton(sel.account)
+    self:UpdateDepositButton(sel.account, noTab)
     if self._poolShort or self._refreshPendingCombat then
         self._refreshPendingCombat = nil
         ns.CombatQueue.Defer("bankWindow", CombatTopUp)

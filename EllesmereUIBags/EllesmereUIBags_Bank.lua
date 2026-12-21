@@ -4,11 +4,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Bank UI module - opens when interacting with a banker NPC
 --  Visually matches the Bags module with sidebar, search, and sorting
 --
---  On retail the bank lays out through the bags' own code
+--  The bank lays out through the bags' own code
 --  (EllesmereUIBags_BankWindow.lua): this file keeps the frame, header,
---  footer, deposits, transfers and tab settings, and hands that window what
---  it reuses (ns._bank). Its own renderer (RefreshBank, BuildBankSidebar, the
---  buckets and the batched slots) runs on WoW Forever only.
+--  footer, deposits, transfers, tab settings and WoW Forever's bank bag slots,
+--  and hands that window what it reuses (ns._bank). Its own renderer
+--  (RefreshBank's body, BuildBankSidebar, the buckets and the batched slots)
+--  no longer runs: RefreshBank hands every refresh to that window.
 -------------------------------------------------------------------------------
 local EUI = EllesmereUI
 local ns = select(2, ...)  -- helpers shared with EllesmereUIBags.lua and the EUI_Bags_*.lua files (loaded first)
@@ -1270,9 +1271,11 @@ if EUI.IS_FOREVER then
 
     local function BuildPrompt()
         prompt = CreateFrame("Frame", nil, EUI_Bank)
-        prompt:SetPoint("TOPLEFT", sf, "TOPLEFT", 0, 0)
-        prompt:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 0, 0)
-        prompt:SetFrameLevel(sf:GetFrameLevel() + 10)
+        -- over the item area: the shared window's (built before the first prompt)
+        local area = EUI_Bank._scrollFrame or sf
+        prompt:SetPoint("TOPLEFT", area, "TOPLEFT", 0, 0)
+        prompt:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, 0)
+        prompt:SetFrameLevel(area:GetFrameLevel() + 10)
         local msg = prompt:CreateFontString(nil, "OVERLAY")
         msg:SetFont(GetFont(), 13, "")
         msg:SetTextColor(1, 1, 1, 0.75)
@@ -4089,6 +4092,8 @@ ns._bank = {
     sidebar = sidebar, sf = sf, track = track,
     purchaseChar = _purchaseBtnChar, purchaseWarband = _purchaseBtnWarband,
     gripCfg = _bankGripCfg,
+    -- WoW Forever's free base tab prompt (show: the bank has no tab yet)
+    BaseTabPrompt = function(show) if UpdateBaseTabPrompt then UpdateBaseTabPrompt(show) end end,
 }
 
 -------------------------------------------------------------------------------

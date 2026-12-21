@@ -446,10 +446,19 @@ end
 -------------------------------------------------------------------------------
 --  Slot data table pool (avoids ~200 table allocations per refresh)
 -------------------------------------------------------------------------------
+-- Each window keeps the tables its last pass handed out (win._slotTables, n
+-- = how many): one window's pass never recycles what the other still shows.
+-- _active: the list of the window being laid out (ns.UseSlotTables)
 local _slotPool = {}
 local _slotPoolN = 0
-local _activeSlotTables = {}
-local _activeSlotN = 0
+EUI_Bags._slotTables = { n = 0 }
+local _active = EUI_Bags._slotTables
+
+local function UseSlotTables(win)
+    if not win._slotTables then win._slotTables = { n = 0 } end
+    _active = win._slotTables
+end
+ns.UseSlotTables = UseSlotTables
 
 local function AcquireSlotTable()
     local t
@@ -461,18 +470,23 @@ local function AcquireSlotTable()
     else
         t = {}
     end
-    _activeSlotN = _activeSlotN + 1
-    _activeSlotTables[_activeSlotN] = t
+    local a = _active
+    a.n = a.n + 1
+    a[a.n] = t
     return t
 end
 
-local function ReleaseAllSlotTables()
-    for i = 1, _activeSlotN do
+-- win: the window starting a pass (its tables go back to the pool; the pass's
+-- new ones are its own)
+local function ReleaseAllSlotTables(win)
+    UseSlotTables(win)
+    local a = _active
+    for i = 1, a.n do
         _slotPoolN = _slotPoolN + 1
-        _slotPool[_slotPoolN] = _activeSlotTables[i]
-        _activeSlotTables[i] = nil
+        _slotPool[_slotPoolN] = a[i]
+        a[i] = nil
     end
-    _activeSlotN = 0
+    a.n = 0
 end
 
 local function GetItemMergeKey(link)
@@ -694,21 +708,23 @@ local function ClearGroupOrder(groupName)
     order[groupName] = nil
 end
 
--- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap detection
-local _bagSnapshot = {}
-
-local function TakeBagSnapshot(tempItems)
-    wipe(_bagSnapshot)
+-- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap
+-- detection, one per window (win._snapshot)
+local function TakeBagSnapshot(tempItems, win)
+    local snap = win._snapshot
+    if snap then wipe(snap) else snap = {}; win._snapshot = snap end
     for _, d in ipairs(tempItems) do
         if d.info and d.info.itemID then
-            _bagSnapshot[d.bag * 1000 + d.slot] = d.info.itemID
+            snap[d.bag * 1000 + d.slot] = d.info.itemID
         end
     end
 end
 
--- Detect manual item swaps; with applySwap, also updates the saved visual order. Returns true if a swap was detected.
-local function DetectAndApplySwaps(tempItems, applySwap)
-    if not next(_bagSnapshot) then return false end
+-- Detect manual item swaps in the window's containers since its last pass;
+-- with applySwap, also updates the saved visual order. Returns true if a swap was detected.
+local function DetectAndApplySwaps(tempItems, applySwap, win)
+    local _bagSnapshot = win._snapshot
+    if not (_bagSnapshot and next(_bagSnapshot)) then return false end
 
     local current = {}
     for _, d in ipairs(tempItems) do

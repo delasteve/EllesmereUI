@@ -605,7 +605,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
             btn._warbankDim = dimFrame
         end
         local bank = _G.EUI_BankFrame
-        local showDim = bank and bank:IsVisible()
+        local showDim = W == EUI_Bags and bank and bank:IsVisible()
             and bank.IsWarbandView and bank:IsWarbandView()
             and not data._isWarbound
         if showDim then
@@ -791,6 +791,7 @@ end
 -------------------------------------------------------------------------------
 function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, columns, gridW, gridPadX, showPinned, pinnedSet)
     W = win
+    ns.UseSlotTables(win)
     local itemSlots = win._itemSlots
     local selectedCategoryIndex, selectedGroupName = win.GetSelection()
     -- a virtual view's selection (nil for every other view): its own branch below
@@ -833,8 +834,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     for _, sh in pairs(win._expSubHeaders) do
         sh:Hide()
     end
-    if EUI_Bags._pinOverlayBtn then EUI_Bags._pinOverlayBtn:Hide() end
-    ResetAssignOverlays()
+    if win == EUI_Bags and EUI_Bags._pinOverlayBtn then EUI_Bags._pinOverlayBtn:Hide() end
+    ResetAssignOverlays(win)
 
     -- Items position relative to scroll child (startX = padding only, no sidebar offset)
     local startX = gridPadX + 5
@@ -1257,14 +1258,14 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end -- compact vs grid
         end
 
-        -- Recent Items quickview (display-only duplicates)
-        local showRecentOneBag = BP().bagRecentInOneBag == true
+        -- Recent Items quickview (display-only duplicates): the bags' own
+        local showRecentOneBag = W == EUI_Bags and BP().bagRecentInOneBag == true
         local showRecent = BP().bagShowRecentItems ~= false
         if showRecentOneBag and showRecent then
             local recentItems = {}
-            if EUI_Bags._recentItems then
+            if W._recentItems then
                 for _, d in ipairs(tempItems) do
-                    if not d._pinnedOnly and EUI_Bags.IsRecentEntry(d) then
+                    if not d._pinnedOnly and W.IsRecentEntry(d) then
                         recentItems[#recentItems + 1] = d
                     end
                 end
@@ -1293,7 +1294,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             recHdr._hideBtn:Show()
             local recLineAnchor = recHdr._hideBtn
             if BP().bagShowRecentClear == true
-               and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
+               and W._recentItems and next(W._recentItems) then
                 recLineAnchor = ShowRecentClearButton(recHdr, recHdr._hideBtn)
             end
             recHdr._line:ClearAllPoints()
@@ -1462,7 +1463,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 local lineAnchor = hdr._hideBtn
                 if alwaysShow and not showPinAdd
                    and BP().bagShowRecentClear == true
-                   and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
+                   and W._recentItems and next(W._recentItems) then
                     lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
                 end
                 hdr._line:ClearAllPoints()
@@ -1745,11 +1746,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
             elseif cat.isRecent then
                 -- Recent Items: display-only duplicate (items also appear in their normal category)
-                if EUI_Bags._recentItems
+                if W._recentItems
                    and (BP().bagShowRecentItems ~= false) then
                     local recentItems = {}
                     for _, data in ipairs(displayItems) do
-                        if not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) then
+                        if not data._pinnedOnly and W.IsRecentEntry(data) then
                             recentItems[#recentItems + 1] = data
                         end
                     end
@@ -1901,7 +1902,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 hdr._hideBtn:Show()
                 local lineAnchor = hdr._hideBtn
                 if kind == "recent" and BP().bagShowRecentClear == true
-                   and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
+                   and W._recentItems and next(W._recentItems) then
                     lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
                 end
                 hdr._line:ClearAllPoints()
@@ -1948,7 +1949,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             RenderViewSection(EllesmereUI.L("Pinned Items"), byGroup[-1], "pinned",
                 EllesmereUI.L("Middle Click to Add or Remove"))
         end
-        if #byGroup[-2] > 0 or (view.keepRecent and BP().bagShowRecentItems ~= false and EUI_Bags._recentItems) then
+        if #byGroup[-2] > 0 or (view.keepRecent and BP().bagShowRecentItems ~= false and W._recentItems) then
             RenderViewSection(EllesmereUI.L("Recent Items"), byGroup[-2], "recent",
                 EllesmereUI.L("Extra quickview display, your items are also in their category"))
         end

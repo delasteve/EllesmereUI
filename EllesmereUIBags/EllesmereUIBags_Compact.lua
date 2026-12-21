@@ -744,7 +744,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     if pin or kind == "recent" then
         hint = pin and EllesmereUI.L("Middle Click to Add or Remove")
             or EllesmereUI.L("Extra quickview display, your items are also in their category")
-        local recent = EUI_Bags._recentItems
+        local recent = CW._recentItems
         clear = not pin and BP().bagShowRecentClear == true and recent ~= nil and next(recent) ~= nil
     end
     -- An empty section is dropped, but the Pinned block and an assignable

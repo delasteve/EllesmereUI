@@ -126,11 +126,14 @@ local function GetOrCreatePinOverlay()
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
+-- One pool per window (the bags, the bank): a pass hides and reuses only its own window's.
+local _assignPools = {}  -- win -> its overlays (n: how many its last pass placed)
+local _assignOverlays = { n = 0 }  -- the window being laid out's pool
 local _assignOverlayIdx = 0
 
 local function GetOrCreateAssignOverlay()
     _assignOverlayIdx = _assignOverlayIdx + 1
+    _assignOverlays.n = _assignOverlayIdx
     if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
@@ -157,11 +160,14 @@ local function GetOrCreateAssignOverlay()
     return OverSlots(ov)
 end
 
-local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
-        _assignOverlays[i]:Hide()
-    end
-    _assignOverlayIdx = 0
+-- A window's pass starts: its pool's overlays hide, and the pass fills that pool
+local function ResetAssignOverlays(win)
+    win = win or EUI_Bags
+    local pool = _assignPools[win]
+    if not pool then pool = { n = 0 }; _assignPools[win] = pool end
+    for i = 1, pool.n do pool[i]:Hide() end
+    pool.n = 0
+    _assignOverlays, _assignOverlayIdx = pool, 0
 end
 
 ExitPinSelectMode = function()

@@ -939,6 +939,7 @@ end
 -- (slot views: empty slots as rows; nil while searching).
 function ns.RenderListView(win, items, opts)
     LW, _rows, _sections = win, win._listRows, win._listSections
+    ns.UseSlotTables(win)
     local child = win._scrollChild
     local cats = EUI_CategoryManager:GetCategories()
     local hidden = opts.allItems and BP().bagHiddenInAllItems or _emptyP
@@ -998,7 +999,7 @@ function ns.RenderListView(win, items, opts)
         recentItems = {}
         for _, d in ipairs(items) do
             if d.info and d.itemLink and (opts.recentOnly or not d._pinnedOnly
-                and (view and d._vgRec or not view and EUI_Bags.IsRecentEntry(d))) then
+                and (view and d._vgRec or not view and win.IsRecentEntry(d))) then
                 recentItems[#recentItems + 1] = d
             end
         end
@@ -1023,7 +1024,7 @@ function ns.RenderListView(win, items, opts)
                 Add("pinned", "", d)
             end
             if recentOn and not recentItems and (not view or d._vgRec) and not d._pinnedOnly
-                and EUI_Bags.IsRecentEntry(d) then
+                and win.IsRecentEntry(d) then
                 Add("recent", "", d)
             end
             if opts.recentOnly then
@@ -1130,7 +1131,8 @@ function ns.RenderListView(win, items, opts)
             for bag, key in pairs(sectionOf) do
                 if key == b.key then total = total + C_Container.GetContainerNumSlots(bag) end
             end
-            label, secKey = win.SlotSectionName(b.key), "bag" .. b.key
+            -- another window's slot sections fold apart from the bags' (its "main" is not Main Bags)
+            label, secKey = win.SlotSectionName(b.key), (win == EUI_Bags and "bag" or win.key .. ":bag") .. b.key
             count = "(" .. b.n .. " / " .. total .. ")"
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")

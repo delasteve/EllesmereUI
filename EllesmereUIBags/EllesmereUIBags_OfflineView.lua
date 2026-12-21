@@ -1357,6 +1357,9 @@ if EUI_Bank then
         end
         SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
         local sf, list = EUI_Bank._scrollFrame, EUI_Bank._sidebarSF
+        -- the shared item area comes with the bank's first refresh, after its
+        -- OnShow: that refresh syncs again (the RefreshBank hook)
+        if not sf then return end
         if not bankView.side and list then
             bankView.side = CreateFrame("Frame", nil, EUI_Bank)
             bankView.side:EnableMouse(true)

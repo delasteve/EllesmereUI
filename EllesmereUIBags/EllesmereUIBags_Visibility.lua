@@ -265,6 +265,7 @@ end
 local drag          -- { key, from, to, keys = the order before the drag }
 local dragEndAt     -- GetTime() of the last drop: its click is no toggle
 local bagSlots      -- the section as last painted: top, and each key's height
+local bankSlots     -- the Bank Views section, the same way
 
 local udrag         -- a currency row: { key = id, head, from, to, keys = the header's ids }
 local curSlots      -- each currency header as last painted, like bagSlots
@@ -297,9 +298,18 @@ local function DropIndex(d, slots)
     return to
 end
 
+-- the view list a drag reorders: the bags' (Bags) or the bank's (Bank Views,
+-- keys "bank:..."): its rows, its order setter, and whether it is the bank's
+local function DragSource(key)
+    if ns.BankViewToggles and key:sub(1, 5) == "bank:" then
+        return ns.BankViewToggles, ns.SetBankViewOrder, true
+    end
+    return ns.ViewToggles, ns.SetSidebarTopOrder, false
+end
+
 local function DragStep()
     MoveGhost()
-    local to = DropIndex(drag, bagSlots)
+    local to = DropIndex(drag, drag.bank and bankSlots or bagSlots)
     if to ~= drag.to then
         drag.to = to
         Paint()
@@ -307,15 +317,16 @@ local function DragStep()
 end
 
 local function StartDrag(key)
-    if Dragging() or not ns.ViewToggles then return end
+    local toggles, _, bank = DragSource(key)
+    if Dragging() or not toggles then return end
     local keys = {}
-    for i, t in ipairs(ns.ViewToggles()) do
+    for i, t in ipairs(toggles()) do
         keys[i] = t.key
-        if t.key == key then drag = { key = key, from = i, to = i } end
+        if t.key == key then drag = { key = key, from = i, to = i, bank = bank } end
     end
     if not drag then return end
     drag.keys = keys
-    for _, t in ipairs(ns.ViewToggles()) do
+    for _, t in ipairs(toggles()) do
         if t.key == key then ShowGhost(t.icon, t.atlas, t.label) end
     end
     panel:SetScript("OnUpdate", DragStep)
@@ -325,6 +336,7 @@ end
 local function StopDrag(drop)
     if not drag then return end
     local keys, before = DragOrder(drag), drag.keys
+    local _, setOrder = DragSource(drag.key)
     drag = nil
     panel:SetScript("OnUpdate", nil)
     HideDragMarks()
@@ -333,7 +345,7 @@ local function StopDrag(drop)
     for i = 1, #keys do
         if keys[i] ~= before[i] then changed = true end
     end
-    if drop and changed and ns.SetSidebarTopOrder then ns.SetSidebarTopOrder(keys) end
+    if drop and changed and setOrder then setOrder(keys) end
     Paint()
 end
 
@@ -2177,6 +2189,11 @@ function RESETS.currencies(p)
     p.bagCurrencyMenuOrder = nil
 end
 
+-- the bank's views: order and which show
+function RESETS.bankviews(p)
+    p.bankViewOrder, p.bankHiddenViews = nil, nil
+end
+
 function ns.CanResetSection(key) return RESETS[key] ~= nil end
 
 function ns.AskResetSection(key, name)
@@ -2782,7 +2799,7 @@ Paint = function()
             bagSlots.h[k], bagSlots.at[k] = start - y, -start
         end
         -- the line in the gap it would land in (none where it is now)
-        if drag and drag.to ~= drag.from then
+        if drag and not drag.bank and drag.to ~= drag.from then
             local others = {}
             for _, k in ipairs(keys) do
                 if k ~= drag.key then others[#others + 1] = k end
@@ -2795,8 +2812,43 @@ Paint = function()
             line:SetPoint("TOPRIGHT", panel.body, "TOPRIGHT", -4, -at + 1)
             line:Show()
         end
-    elseif drag then
+    elseif drag and not drag.bank then
         -- the section closed under the drag
+        drag = nil
+        panel:SetScript("OnUpdate", nil)
+        HideDragMarks()
+    end
+
+    -- the bank's view rows (retail): which show and their order
+    bankSlots = nil
+    if ns.BankViewToggles and Section("bankviews", EllesmereUI.L("Bank Views"), EllesmereUI.L("Drag to Move")) then
+        local byKey, keys = {}, {}
+        for i, t in ipairs(ns.BankViewToggles()) do
+            byKey[t.key], keys[i] = t, t.key
+        end
+        bankSlots = { top = -y, h = {}, at = {} }
+        for _, k in ipairs(keys) do
+            local t = byKey[k]
+            local start = y
+            Put(t.label, t.icon, t.on, nil, t.toggle, nil, nil, not t.enabled, k,
+                { fade = drag and drag.key == k, menuName = t.label,
+                  lockTip = EllesmereUI.L("One of each bank's views always stays shown.") })
+            bankSlots.h[k], bankSlots.at[k] = start - y, -start
+        end
+        if drag and drag.bank and drag.to ~= drag.from then
+            local others = {}
+            for _, k in ipairs(keys) do
+                if k ~= drag.key then others[#others + 1] = k end
+            end
+            local before, lastKey = others[drag.to], keys[#keys]
+            local at = before and bankSlots.at[before] or (bankSlots.at[lastKey] + bankSlots.h[lastKey])
+            local line = InsertLine()
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", panel.body, "TOPLEFT", 4, -at + 1)
+            line:SetPoint("TOPRIGHT", panel.body, "TOPRIGHT", -4, -at + 1)
+            line:Show()
+        end
+    elseif drag and drag.bank then
         drag = nil
         panel:SetScript("OnUpdate", nil)
         HideDragMarks()

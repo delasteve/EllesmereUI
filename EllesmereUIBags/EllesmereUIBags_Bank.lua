@@ -2363,6 +2363,8 @@ end
 
 local BuildBankSidebar  -- defined further down
 function EUI_Bank:RefreshBank()
+    -- retail: the bank is a window on the bags' layout (EllesmereUIBags_BankWindow.lua)
+    if EUI_Bank._shared then return EUI_Bank:RefreshInventory() end
     if not EUI_Bank:IsVisible() then return end
     local forever = ns.BagsForever()
     ns.ApplyWindowBackground(bgAtlas, bgOverlay)
@@ -4067,6 +4069,21 @@ EUI_Bank:SetScript("OnHide", function()
         _G.EUI_Bags:RefreshInventory()
     end
 end)
+
+-- What the retail bank window (EllesmereUIBags_BankWindow.lua) reuses of this
+-- one: its tabs, frames, grip, deposit routing view and tab settings
+ns._bank = {
+    Tabs = function() return _allTabs end,
+    WarbandOnly = function() return _warbandOnly end,
+    Discover = DiscoverBankTabs,
+    SetView = function(v) _selectedView = v end,
+    NotifyTSM = NotifyBankTypeForTSM,
+    TabConfig = EnsureBankTabConfigFrame,
+    header = header, title = title, itemCount = itemCount,
+    sidebar = sidebar, sf = sf, track = track,
+    purchaseChar = _purchaseBtnChar, purchaseWarband = _purchaseBtnWarband,
+    gripCfg = _bankGripCfg,
+}
 
 -------------------------------------------------------------------------------
 --  Loader (deferred init)

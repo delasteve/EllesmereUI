@@ -563,14 +563,14 @@ do
         win._waveLast = now
         if not frames then frames, delays = {}, {} end
         n, vTop, vBottom, waveNow = 0, nil, nil, now
-        if win == EUI_Bags then
-            local sf = EUI_Bags._scrollFrame
+        if win._itemSlots then
+            local sf = win._scrollFrame
             if not sf then return end
             vTop, vBottom = sf:GetTop(), sf:GetBottom()
             if not (vTop and vBottom) then return end
-            AddHolders(itemSlots)
-            AddHolders(ns.ListRows)
-            local pads = EUI_Bags._emptyPads
+            AddHolders(win._itemSlots)
+            AddHolders(win._listRows)
+            local pads = win._emptyPads
             if pads then
                 for i = 1, #pads do Add(pads[i]) end
             end
@@ -698,21 +698,28 @@ local function FinishRefresh(win, curY, gridContentW, sidebarW, regularUsed, reg
         win:SetItemCount(countText)
     end
 
-    local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
+    -- the window's footer: the bags' currencies, or its own (win.LayoutFooter:
+    -- returns its height)
+    local currencyFooterH
+    if win == EUI_Bags then
+        currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
+    else
+        currencyFooterH = win.LayoutFooter and win.LayoutFooter(totalW) or FOOTER_H
+    end
 
     win:SetWidth(totalW)
     if not FitWindowHeight(win, contentH, headerH, currencyFooterH, sidebarW) then
-        win:SetHeight(userH or (FIXED_H + currencyFooterH - FOOTER_H))
+        win:SetHeight(userH or win.defaultHeight or (FIXED_H + currencyFooterH - FOOTER_H))
     end
 
-    UpdateBagMoneyDisplay()
+    if win == EUI_Bags then UpdateBagMoneyDisplay() end
     ns.ApplyWindowBackground(win.bg, win.bgOverlay)
     -- View may have changed under a held item (catch layer on / off)
     if win._syncDropTarget and GetCursorInfo() == "item" then win._syncDropTarget() end
     ns.UpdateResizeGrip(win, win.IsListMode() and win.listGripCfg or win.gripCfg)
     -- the offline bank panel goes over the items (bank picked, or an alt); its
     -- items, not the grid it covers, are then what a content fit sizes to
-    local offlineH = ns.OfflinePanel and ns.OfflinePanel(sidebarW)
+    local offlineH = win == EUI_Bags and ns.OfflinePanel and ns.OfflinePanel(sidebarW)
     if offlineH then FitWindowHeight(win, offlineH, headerH, currencyFooterH, sidebarW) end
     -- Relaxed Animations: the bags just showed, so their slots wave in
     if ns._motion and win._waveAt == GetTime() then WaveSlots(win) end
@@ -794,12 +801,15 @@ local function RefreshWindow(win)
     -- the window's own selection: its view (0 All Items, -1 one block, -2 one
     -- section per container, more for its own) or a category, and a group
     local selectedCategoryIndex, selectedGroupName = win.GetSelection()
+    -- the bags' own extras: the Pinned Items, Recent Items and Reagent Bag
+    -- shortcuts, the select modes, new-item glows and the offline views
+    local isBags = win == EUI_Bags
 
     -- A select mode's hover box sits on a button this refresh may refill: put
     -- that button's border back now and re-test the hover after
-    local hoverCatcher = EUI_Bags._assignCatcher
+    local hoverCatcher = isBags and EUI_Bags._assignCatcher
     if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
-    hoverCatcher = EUI_Bags._pinCatcher
+    hoverCatcher = isBags and EUI_Bags._pinCatcher
     if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
 
     -- Refreshing during combat (bags opened mid-fight in M+/Delves) is safe: moving already-created
@@ -811,17 +821,17 @@ local function RefreshWindow(win)
     -- come and go); rebuilt below on first IsGearCategory call, so never stale.
     SetGearCatSet(nil)
 
-    C_NewItems.ClearAll()
+    if isBags then C_NewItems.ClearAll() end
 
     -- 1. Gather items from the window's containers (the bags': 0-4 + reagent bag 5)
-    ReleaseAllSlotTables()
+    ReleaseAllSlotTables(win)
     local tempItems = {}
     local emptySlots = {}
     local regularUsed, regularTotal = 0, 0
     local reagentUsed, reagentTotal = 0, 0
     local special = ns.SpecialBags()
     -- the option read first: an off pass makes no Hold call
-    local holdOn = BP().bagHoldLayout == true and ns.Hold.On(win.key)
+    local holdOn = BP()[win.prefs.hold] == true and ns.Hold.On(win.key)
 
     for _, c in ipairs(win.Containers()) do
         local bag, kind = c.bag, c.kind
@@ -934,8 +944,8 @@ local function RefreshWindow(win)
 
     -- 1b. Detect manual item swaps and update saved visual order
     local isAllItems = selectedCategoryIndex == 0 and not selectedGroupName
-    local swapDetected = DetectAndApplySwaps(tempItems, isAllItems)
-    TakeBagSnapshot(tempItems)
+    local swapDetected = DetectAndApplySwaps(tempItems, isAllItems, win)
+    TakeBagSnapshot(tempItems, win)
 
     -- Only an item-event pass with no put-in holds
     local held = false
@@ -961,12 +971,12 @@ local function RefreshWindow(win)
     -- 2. Classify all items and get counts
     local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems)
 
-    -- 2a. Snapshot slot->category mapping for partial refresh
-    local categorizeReagents = BP().bagCategorizeReagents == true
+    -- 2a. Snapshot slot->category mapping for partial refresh (the bags')
+    local categorizeReagents = isBags and BP().bagCategorizeReagents == true
     local reagentCount = 0
-    wipe(_slotCategories)
+    if isBags then wipe(_slotCategories) end
     for _, data in ipairs(tempItems) do
-        if data.categoryIndex and data.bag and data.slot then
+        if isBags and data.categoryIndex and data.bag and data.slot then
             _slotCategories[data.bag * 1000 + data.slot] = data.categoryIndex
             if categorizeReagents and data.bag == 5 then reagentCount = reagentCount + 1 end
         end
@@ -982,8 +992,8 @@ local function RefreshWindow(win)
             if categorizeReagents and cat.isReagentBag then reagentCatIdx = i end
         end
     end
-    local showPinned = BP().bagShowPinnedItems ~= false
-    local pinnedSet = PinnedItems()
+    local showPinned = isBags and BP().bagShowPinnedItems ~= false
+    local pinnedSet = isBags and PinnedItems() or nil
     local hidePinned = BP().bagHidePinnedInCategories == true
     -- Dim Items in OneBag/MultiBag: in those views (-1 / -2), while the Pinned
     -- Items quickview shows there, a pinned item is drawn dimmed in its bag
@@ -1010,10 +1020,10 @@ local function RefreshWindow(win)
         categoryCounts[pinnedCatIdx] = pinnedCount
     end
     local recentCount = 0
-    local showRecent = BP().bagShowRecentItems ~= false
-    if recentCatIdx and EUI_Bags._recentItems and showRecent then
+    local showRecent = isBags and BP().bagShowRecentItems ~= false
+    if recentCatIdx and win._recentItems and showRecent then
         for _, data in ipairs(tempItems) do
-            if not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) then
+            if not data._pinnedOnly and win.IsRecentEntry(data) then
                 recentCount = recentCount + 1
             end
         end
@@ -1023,10 +1033,10 @@ local function RefreshWindow(win)
     if reagentCatIdx then categoryCounts[reagentCatIdx] = reagentCount end
 
     -- 2c. viewing an alt: the sidebar counts their bags instead
-    local altView = ns.OfflineAlt and ns.OfflineAlt()
+    local altView = isBags and ns.OfflineAlt and ns.OfflineAlt()
     if altView then categoryCounts, totalCount = ns.OfflineCounts() end
     -- an alt or the offline bank view: its panel takes the item area
-    local offlineUp = altView or (ns.Offline and ns.Offline.Enabled() and selectedCategoryIndex == ns.OFFLINE_BANK_VIEW)
+    local offlineUp = altView or (isBags and ns.Offline and ns.Offline.Enabled() and selectedCategoryIndex == ns.OFFLINE_BANK_VIEW)
 
     -- 3. Update sidebar
     BuildSidebarButtons(win, categoryCounts, totalCount)
@@ -1071,7 +1081,7 @@ local function RefreshWindow(win)
         if offlineUp then
             show = false  -- the offline panel covers these
         elseif isRecentView then
-            show = EUI_Bags._recentItems and EUI_Bags.IsRecentEntry(data)
+            show = win._recentItems and win.IsRecentEntry(data)
         elseif isPinnedView then
             show = data.info and data.info.itemID and pinnedSet and IsItemPinned(pinnedSet, data.itemLink, data.info.itemID)
         elseif reagentView then
@@ -1098,7 +1108,7 @@ local function RefreshWindow(win)
         -- then). An item whose link has not loaded is not offered either and stays
         -- unstamped (_vg nil): it is not drawn, as in All Items.
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
-        local keepRec = view.keepRecent and showRecent and EUI_Bags._recentItems ~= nil
+        local keepRec = view.keepRecent and showRecent and win._recentItems ~= nil
         local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx or 0]
         local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, BP().bagDisabledCategories))
         for _, data in ipairs(displayItems) do
@@ -1113,7 +1123,7 @@ local function RefreshWindow(win)
                     or EUI_CategoryManager:ClassifyView(view, link, itemID, data.bag, data.slot, quality)
                 data._vgPin = keepPin and itemID and IsItemPinned(keepPin, link, itemID) or nil
                 data._vgOnly = data._vgPin and data._pinnedOnly or nil
-                data._vgRec = keepRec and not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) or nil
+                data._vgRec = keepRec and not data._pinnedOnly and win.IsRecentEntry(data) or nil
             else
                 data._vg, data._vgJunk, data._vgPin, data._vgOnly, data._vgRec = nil, nil, nil, nil, nil
             end
@@ -1121,7 +1131,8 @@ local function RefreshWindow(win)
     end
 
     -- 4b. Pending resort: sort + save order for categories invalidated by group changes (reuses already-scanned tempItems, no bag re-scan).
-    if next(_pendingResortCats) or next(_pendingResortGroups) then
+    -- The bags' pass only: the saved order is of the bags' items, so the bank leaves it pending for them.
+    if isBags and (next(_pendingResortCats) or next(_pendingResortGroups)) then
         local cats = EUI_CategoryManager:GetCategories()
         local itemsByCat = {}
         for _, data in ipairs(tempItems) do
@@ -1305,7 +1316,7 @@ local function RefreshWindow(win)
             -- Same rule as the grid's Recent Items section
             recent = (showRecent and (view and view.keepRecent
                 or not view and (isAllItems or (selectedCategoryIndex < 0 and BP().bagRecentInOneBag == true))))
-                and EUI_Bags._recentItems or nil,
+                and win._recentItems or nil,
             -- The Recent Items tab: its items in one newest-first section
             recentOnly = isRecentView or nil,
             reagentView = reagentView,
@@ -1486,4 +1497,5 @@ I._catHeaders, I._expSubHeaders = _catHeaders, _expSubHeaders
 I.CreateBagScrollFrame, I.GetOrCreateCatHeader = CreateBagScrollFrame, GetOrCreateCatHeader
 I.GetOrCreateExpSubHeader = GetOrCreateExpSubHeader
 I.ShowRecentClearButton = ShowRecentClearButton
+I.RefreshWindow = RefreshWindow
 I.broken = false

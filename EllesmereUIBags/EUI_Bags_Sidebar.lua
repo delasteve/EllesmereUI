@@ -702,16 +702,18 @@ local function StopSidebarDrag()
         end
     end
 
-    -- Restore selection by reference (index may have shifted during reorder)
+    -- Restore selection by reference (index may have shifted during reorder);
+    -- a window on a view or group keeps it as it is (the bank's view also
+    -- holds which bank and tab it shows)
     for w, win in ipairs(ns.Windows) do
         local ref = selRefs[w]
-        local ci = win.GetSelection()
         if ref.cat then
+            local ci = win.GetSelection()
             for i, cat in ipairs(cats) do
                 if cat == ref.cat then ci = i; break end
             end
+            win.SetSelection(ci, ref.group)
         end
-        win.SetSelection(ci, ref.group)
     end
 
     _dragFromCatIdx = nil
@@ -1588,6 +1590,19 @@ function ns.TintText(text, key)
 end
 
 -- a group's new name (an empty or unchanged one is ignored)
+-- The other windows' selection of a renamed (newName) or disbanded (nil) group:
+-- they follow the new name, or go back to their All Items
+local function MoveGroupSelections(group, newName)
+    for _, win in ipairs(ns.Windows) do
+        if win ~= EUI_Bags then
+            local _, g = win.GetSelection()
+            if g == group then
+                if newName then win.SetSelection(win.GetSelection(), newName) else win.SetSelection(0, nil) end
+            end
+        end
+    end
+end
+
 function ns.RenameGroup(group, newName)
     newName = newName and strtrim(newName) or ""
     if newName == "" or newName == group or not EUI_CategoryManager:GetGroupMembers(group)[1] then return end
@@ -1599,6 +1614,7 @@ function ns.RenameGroup(group, newName)
         colors["group:" .. newName], colors["group:" .. group] = colors["group:" .. group], nil
     end
     if selectedGroupName == group then SetSelectedGroupName(newName) end
+    MoveGroupSelections(group, newName)
     ns.RepaintShared()
     if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
@@ -1637,6 +1653,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
                 if selectedGroupName == myGroup then SetSelectedGroupName(nil); LeaveOpenRow() end
+                MoveGroupSelections(myGroup, nil)
                 ns.RepaintShared()
             end)
             local groupHidden = hiddenSet[myGroup]
@@ -1816,6 +1833,12 @@ local function BagsSidebarTop(displayList, cats, categoryCounts, totalCount)
 end
 EUI_Bags.SidebarTop = BagsSidebarTop
 
+-- The selection as the window's rows name it: a window whose view rows carry
+-- more than the view (the bank's, its bank too) says so (win.RowSelection)
+local function RowSelection(win)
+    return (win.RowSelection or win.GetSelection)()
+end
+
 -- win: the window whose sidebar to paint (its frames, rows and selection)
 local function BuildSidebarButtons(win, categoryCounts, totalCount)
     local sidebar = win._sidebar
@@ -1847,7 +1870,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
     end
 
     local cats = EUI_CategoryManager and EUI_CategoryManager:GetCategories() or {}
-    local selectedCategoryIndex, selectedGroupName = win.GetSelection()
+    local selectedCategoryIndex, selectedGroupName = RowSelection(win)
 
     -- Build display list: { catIdx, name, icon, count, isGroupHeader, groupName, indent }
     local displayList = {}
@@ -1887,8 +1910,13 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
     -- shows no row, and a group whose members are all off no header
     local dc = BP().bagDisabledCategories
     local renderedGroups = {}
+    -- the bags' own containers' categories (the Reagent Bag, a special bag, the
+    -- keyring) hold nothing of another window's
+    local ownBags = win == EUI_Bags
     for ci, cat in ipairs(cats) do
-        if cat.groupName then
+        if not ownBags and (cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
+            -- no row
+        elseif cat.groupName then
             if not renderedGroups[cat.groupName] then
                 renderedGroups[cat.groupName] = true
                 -- Group header: sum counts of its members (+ set children on the anchor)
@@ -2007,7 +2035,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
 
             btn:SetScript("OnEnter", function(self)
                 if _dragFromCatIdx then return end
-                local ci, gn = win.GetSelection()
+                local ci, gn = RowSelection(win)
                 local isSel = (self._isGroupHeader and self._groupName == gn)
                     or (not self._isGroupHeader and self._catIdx == ci and not gn)
                     or self._holdsSel
@@ -2017,7 +2045,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                 end
             end)
             btn:SetScript("OnLeave", function(self)
-                local ci, gn = win.GetSelection()
+                local ci, gn = RowSelection(win)
                 local isSel = (self._isGroupHeader and self._groupName == gn)
                     or (not self._isGroupHeader and self._catIdx == ci and not gn)
                     or self._holdsSel
@@ -2033,6 +2061,9 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                     elseif idx >= -2 and win.ViewsMenu then
                         -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
                         MenuUtil.CreateContextMenu(self, win.ViewsMenu)
+                    elseif win.RowMenu then
+                        -- the window's own rows (the bank's tabs: their settings)
+                        win.RowMenu(self, idx)
                     end
                     return
                 end

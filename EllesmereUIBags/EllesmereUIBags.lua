@@ -14,6 +14,7 @@ EUI_Bags.key = "bags"
 EUI_Bags.prefs = {
     sidebarCollapsed = "bagSidebarCollapsed", position = "bagsPosition",
     columns = "bagColumns", height = "bagHeight", listWidth = "bagListWidth",
+    hold = "bagHoldLayout",
 }
 -- every window the shared layout code draws
 ns.Windows = { EUI_Bags }
@@ -689,7 +690,7 @@ local function GetColumns(win)
     if win._asCols and win.AutoSizeOn() then
         return win._asCols
     end
-    return BP()[win.prefs.columns] or 12
+    return BP()[win.prefs.columns] or win.defaultColumns or 12
 end
 local function GetCatTitleSize()
     return BP().bagCatTitleSize or 11

@@ -844,6 +844,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     if compactOn then ns.CompactBagsBegin(holdOn, win) end
 
     _emptyPadIdx = 0
+    -- Fill Rows With Empty Slots: off, the cosmetic row-filler pads keep their
+    -- room but draw nothing (a held block's freed cells still show)
+    local fillRows = BP().bagFillRowPads ~= false
 
     local function RenderEmptyPad(itemCount, padCount)
         for p = 1, padCount do
@@ -887,7 +890,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             padCount = columns - remainder
         end
         -- Filler pads are cosmetic row-fillers (the "+" button is the only real slot); NEVER clamp to #emptySlots or they vanish when bags are full.
-        if padCount > 0 then
+        if padCount > 0 and fillRows then
             RenderEmptyPad(n, padCount)
         end
         local totalInBlock = n + math.max(padCount, 0)
@@ -955,11 +958,13 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 bucket._compactSpan = span
                 bucket._compactRows = math.ceil(itemCount / span)
                 bucket._compactWidth = bucketWidth
+                bucket._compactLabelW = 0
 
                 if itemCount <= columns then
                     local textW = header._label:GetStringWidth() or 0
                     if gapKey then textW = ns.Hold.LabelW(text, textW, math.max(8, catTitleSize - 2)) end
                     categoryGap = math.max(categoryGap, textW + 6 - bucketWidth)
+                    bucket._compactLabelW = textW
                 end
             end
             -- held: the gap the hold started with
@@ -993,7 +998,10 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
             local band = banded and titleGap or 0
 
-            local function RenderPadsAt(itemTop, usedWidth)
+            -- the row's filler pads from padFrom (the right edge of its last cells)
+            local function RenderPadsAt(itemTop, padFrom)
+                if not fillRows then return end
+                local usedWidth = padFrom
                 local padCount = math.floor((usableWidth - usedWidth + epsilon) / stride)
                 for index = 1, padCount do
                     _emptyPadIdx = _emptyPadIdx + 1
@@ -1056,16 +1064,18 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             local rowTop = curY
-            local usedWidth = 0
+            -- usedWidth: the row's room so far (a title wider than its cells
+            -- included); padFrom: where its last cells end, the pads' start
+            local usedWidth, padFrom = 0, 0
             local rowItemRows = 0
 
             -- pads the row and moves under it (rowBand: its title band)
             local function EndRow(rowBand)
                 if usedWidth > 0 then
-                    RenderPadsAt(rowTop - rowBand - headerGap, usedWidth)
+                    RenderPadsAt(rowTop - rowBand - headerGap, padFrom)
                     rowTop = rowTop - rowBand - headerGap - rowItemRows * stride
                 end
-                usedWidth, rowItemRows = 0, 0
+                usedWidth, padFrom, rowItemRows = 0, 0, 0
             end
 
             -- Multi-row buckets always begin on a fresh row. Smaller buckets
@@ -1074,13 +1084,17 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 local bucketWidth = bucket._compactWidth
                 local itemRows = bucket._compactRows
                 local startOffset = usedWidth > 0 and usedWidth + categoryGap or 0
+                -- it fits when its cells and its label do (a label wider than
+                -- its cells would run past the window's edge)
+                local needW = math.max(bucketWidth, bucket._compactLabelW)
                 if usedWidth > 0
-                    and (startOffset + bucketWidth > usableWidth + epsilon or itemRows > 1) then
+                    and (startOffset + needW > usableWidth + epsilon or itemRows > 1) then
                     EndRow(rowBand)
                     startOffset = 0
                 end
                 PlaceBucket(bucket, startOffset, rowTop - rowBand)
                 usedWidth = startOffset + bucketWidth
+                padFrom = startOffset + bucket._compactWidth
                 rowItemRows = math.max(rowItemRows, itemRows)
                 if itemRows > 1 then
                     local remainder = bucket._compactItemCount % columns
@@ -1090,7 +1104,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                             lastRowWidth)
                     end
                     rowTop = rowTop - rowBand - headerGap - itemRows * stride
-                    usedWidth, rowItemRows = 0, 0
+                    usedWidth, padFrom, rowItemRows = 0, 0, 0
                 end
             end
 
@@ -1111,6 +1125,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     for k = unit.first, unit.last do
                         local b = buckets[k]
                         PlaceBucket(b, x, rowTop - band)
+                        padFrom = x + b._compactWidth
                         x = x + b._compactWidth + categoryGap
                     end
                     usedWidth = startOffset + unit.width
@@ -1249,7 +1264,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local pinRemainder = pinItemCount % columns
             local pinPadCount = pinRemainder == 0 and 0 or (columns - pinRemainder)
             if pinItemCount == 0 then pinPadCount = columns end
-            if pinPadCount > 0 then
+            if pinPadCount > 0 and fillRows then
                 RenderEmptyPad(pinItemCount, pinPadCount)
             end
             local pinTotal = pinItemCount + pinPadCount
@@ -1318,7 +1333,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local recRemainder = recItemCount % columns
             local recPadCount = recRemainder == 0 and 0 or (columns - recRemainder)
             if recItemCount == 0 then recPadCount = columns end
-            if recPadCount > 0 then
+            if recPadCount > 0 and fillRows then
                 RenderEmptyPad(recItemCount, recPadCount)
             end
             local recTotal = recItemCount + recPadCount
@@ -1566,7 +1581,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 padCount = columns - remainder
             end
             -- Filler pads are cosmetic (the "+" assign/pin button is the only real slot); NEVER clamp to #emptySlots or they vanish when bags are full.
-            if padCount > 0 then
+            if padCount > 0 and fillRows then
                 RenderEmptyPad(itemCount, padCount)
             end
 
@@ -1941,7 +1956,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local remainder = cells % columns
             local padCount = cells == 0 and columns or (remainder == 0 and 0 or columns - remainder)
             -- Cosmetic filler pads (see the group view)
-            if padCount > 0 then RenderEmptyPad(cells, padCount) end
+            if padCount > 0 and fillRows then RenderEmptyPad(cells, padCount) end
             curY = curY - (math.ceil((cells + padCount) / columns) * (SLOT_SIZE + SPACING)) - 6
         end
         -- Same switches as All Items: Show Pinned Items / Show Recent Items
@@ -2097,7 +2112,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 elseif remainder == 0 then padCount = 0
                 else padCount = columns - remainder end
                 -- Cosmetic filler pads -- never clamp to free bag slots (see above).
-                if padCount > 0 then
+                if padCount > 0 and fillRows then
                     RenderEmptyPad(memberItemCount, padCount)
                 end
 
@@ -2225,7 +2240,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 padCount = columns - remainder
             end
             -- Cosmetic filler pads -- never clamp to free bag slots (see above).
-            if padCount > 0 then
+            if padCount > 0 and fillRows then
                 RenderEmptyPad(itemCount, padCount)
             end
 

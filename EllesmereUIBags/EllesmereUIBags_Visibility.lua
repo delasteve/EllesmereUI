@@ -1402,6 +1402,9 @@ local function AddSlotGroupOptions(root)
     Switch(root, EllesmereUI.L("Compact Sub-Sections"), function() return p.bagCompactArmorySlotGroups == true end,
         Relayout("bagCompactArmorySlotGroups"),
         EllesmereUI.L("Places small sub-sections side by side: a group's categories, expansions and equip slots."))
+    Switch(root, EllesmereUI.L("Fill Rows With Empty Slots"), function() return p.bagFillRowPads ~= false end,
+        function(v) p.bagFillRowPads = v and true or false end,
+        EllesmereUI.L("Fills the rest of each row with empty slots. Off, rows end at their last item."))
 end
 
 -- a group's Split by Category: Default (All Bags' own), On or Off. The List and

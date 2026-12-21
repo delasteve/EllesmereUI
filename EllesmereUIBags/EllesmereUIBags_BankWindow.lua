@@ -44,13 +44,8 @@ W._itemSlots, W._catHeaders, W._expSubHeaders, W._emptyPads = {}, {}, {}, {}
 W._compactLabels, W._listRows, W._listSections, W._sidebarBtns = {}, {}, {}, {}
 W._bankSlots, W._bankRows = W._itemSlots, W._listRows
 
--- The old renderer's sidebar and item area give way to the shared ones, built
--- on the first refresh (CreateSidebar, CreateBagScrollFrame)
-B.sidebar:Hide()
-B.sf:Hide()
-B.track:Hide()
-W._scrollFrame, W._scrollChild, W._scrollTrack, W._scrollThumb, W._updateThumb = nil, nil, nil, nil, nil
-W._sidebarSF = nil
+-- the sidebar and item area come with the first refresh (CreateSidebar,
+-- CreateBagScrollFrame)
 
 function W:SetItemCount(text) B.itemCount:SetText(text) end
 

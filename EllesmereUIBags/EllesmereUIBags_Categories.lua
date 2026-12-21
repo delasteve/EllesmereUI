@@ -655,6 +655,8 @@ local function CurrentExpansion()
     if GetServerExpansionLevel then return GetServerExpansionLevel() end
     return LE_EXPANSION_LEVEL_CURRENT
 end
+-- the same "current" for Nest by Expansion (EUI_Bags_Data.lua, the bank's)
+ns.CurrentExpansion = CurrentExpansion
 
 -- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
 -- (gear only), quality (set of qualities), bind ("boe": not bound yet,
@@ -685,6 +687,9 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         if r.names and r.names[1] and not NamesMatch(r.names, r.namesAll, name:lower()) then return false end
         local want = r.expansion
         if want == "current" then want = CurrentExpansion() end
+        -- some clients and items mark Classic 254 or 255 (as Nest by
+        -- Expansion reads them): Classic, WoW Forever's current expansion
+        if expansion == 254 or expansion == 255 then expansion = 0 end
         if want and expansion ~= want then return false end
         if r.bind then
             local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)

@@ -1131,7 +1131,12 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 recentItems = MergeDuplicates(recentItems)
                 table.sort(recentItems, RecentCompare)
             end
-            if compactOn then
+            -- Hide When Empty: no section while nothing is recent (unless Keep
+            -- Layout still holds its cells)
+            if BP().bagRecentHideEmpty == true and #recentItems == 0
+               and not (holdOn and ns.Hold.Cells("bags", ns.Hold.LABEL .. EllesmereUI.L("Recent Items"), 0) > 0) then
+                -- nothing to draw
+            elseif compactOn then
                 ns.CompactBagsSection(EllesmereUI.L("Recent Items"), recentItems, "recent")
             else
             headerIdx = headerIdx + 1
@@ -1575,7 +1580,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         recentItems = MergeDuplicates(recentItems)
                         table.sort(recentItems, RecentCompare)
                     end
-                    RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true, nil, nil, nil, cat._defaultName)
+                    -- shown while empty unless Hide When Empty (or Keep Layout still holds its cells)
+                    if #recentItems > 0 or BP().bagRecentHideEmpty ~= true
+                       or (holdOn and ns.Hold.Cells("bags", ns.Hold.LABEL .. EllesmereUI.L("Recent Items"), 0) > 0) then
+                        RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true, nil, nil, nil, cat._defaultName)
+                    end
                 end
             elseif cat.groupName then
                 if not renderedGroups[cat.groupName] then

@@ -127,6 +127,7 @@ local function GetOrCreateSlot(idx)
     local slotParent = CreateFrame("Frame", nil, EUI_Bags)
     ns.SizeSlot(slotParent)
     local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    btn._euiBagSlot = true
     ns.PinItemButton(btn, EUI_Bags)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -315,6 +316,8 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
 
     btn:SetID(data.slot or 0)
     parent:SetID(data.bag or 0)
+    -- the category it is drawn in (the customization panel's item tags)
+    btn._catIdx = data.categoryIndex
     -- For the cooldown-only pass: whether the button holds an item, and the
     -- cooldown the block below paints it with.
     btn._cdItem = data.info and true or nil

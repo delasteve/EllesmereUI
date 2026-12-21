@@ -1181,6 +1181,87 @@ local function AddRules(root, key)
     AddRuleList(sub, key, set, "none", EllesmereUI.L("Must Not Match"), "any", EllesmereUI.L("Move to Match Any Of"))
 end
 
+-- While the panel is open, a bag item's tooltip lists its rule tags: what a
+-- rule compares, one line per kind (a kind can hold several), then the
+-- category it filed in and why, set apart. Hooked on the panel's first build
+local function TagLine(tip, kind, label, tags)
+    if tags[1] then tip:AddDoubleLine(Tint(kind, label), Tint(kind, table.concat(tags, ", "), true)) end
+end
+local function ItemTags(tip)
+    if not (panel and panel:IsShown()) then return end
+    local owner = tip:GetOwner()
+    if not (owner and owner._euiBagSlot and owner:IsVisible()) then return end
+    local bag, slot = owner:GetParent():GetID(), owner:GetID()
+    local link = C_Container.GetContainerItemLink(bag, slot)
+    if not link then return end
+    local _, _, quality, _, _, _, _, _, _, _, _, classID, subClassID, bindType, expansion = C_Item.GetItemInfo(link)
+    local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+    local exists = C_Item.DoesItemExist(loc)
+
+    tip:AddLine(" ")
+    tip:AddLine(EllesmereUI.L("Tags"), 1, 1, 1)
+    if C_Item.IsEquippableItem(link) then
+        local lvl = exists and C_Item.GetCurrentItemLevel(loc)
+        if lvl then TagLine(tip, "ilvl", EllesmereUI.L("Item Level"), { tostring(lvl) }) end
+    end
+    local qName = quality and _G["ITEM_QUALITY" .. quality .. "_DESC"]
+    if qName then TagLine(tip, "quality", EllesmereUI.L("Quality"), { qName }) end
+    -- as a Binding rule tells them apart
+    local bound = exists and C_Item.IsBound and C_Item.IsBound(loc)
+    local warbound = bindType == 7 or bindType == 8 or bindType == 9
+        or (exists and not bound and C_Item.IsBoundToAccountUntilEquip and C_Item.IsBoundToAccountUntilEquip(loc))
+    if warbound then
+        TagLine(tip, "bind", EllesmereUI.L("Binding"), { EllesmereUI.L("Warbound") })
+    elseif bindType == 2 and not bound then
+        TagLine(tip, "bind", EllesmereUI.L("Binding"), { EllesmereUI.L("Bind on Equip") })
+    end
+    if expansion and not EllesmereUI.IS_FOREVER then
+        local tags = {}
+        if expansion == _G.EUI_CategoryManager:CurrentExpansion() then tags[1] = EllesmereUI.L("Current") end
+        for _, it in ipairs(ExpList()) do if it.id == expansion then tags[#tags + 1] = it.name end end
+        TagLine(tip, "expansion", EllesmereUI.L("Expansion"), tags)
+    end
+    if classID then
+        local tags = { C_Item.GetItemClassInfo(classID) }
+        local sub = subClassID and C_Item.GetItemSubClassInfo(classID, subClassID)
+        if sub and sub ~= "" and sub ~= tags[1] then tags[#tags + 1] = sub end
+        TagLine(tip, "type", EllesmereUI.L("Item Type"), tags)
+    end
+
+    -- the category it is in: by hand, by its rules (which list and rule), or built in
+    local CM = _G.EUI_CategoryManager
+    local cat = owner._catIdx and CM:GetCategories()[owner._catIdx]
+    if not cat then return end
+    local why
+    local itemID = C_Item.GetItemInfoInstant(link)
+    if itemID and CM:GetAssignment(itemID) == cat._defaultName then
+        why = EllesmereUI.L("Assigned by hand")
+    else
+        local hit, rule = CM:RuleSetMatch(cat._defaultName, link, bag, slot)
+        if hit and rule then
+            why = EllesmereUI.Lf("Rule: Match Any Of, Rule %1$s", rule)
+        elseif hit then
+            why = EllesmereUI.L("Rule: Must Match All")
+        else
+            why = EllesmereUI.L("Built-in category")
+        end
+    end
+    -- the category in its color, else the accent
+    local cr, cg, cb = ns.CategoryColor(cat._defaultName)
+    if not cr then cr, cg, cb = EUI.GetAccentColor() end
+    tip:AddLine(" ")
+    tip:AddLine(EllesmereUI.Lf("Matches %1$s", EllesmereUI.HexColor(cr, cg, cb) .. cat.name .. "|r"), 1, 1, 1)
+    tip:AddLine("   " .. why, 0.6, 0.6, 0.6)
+end
+local tagsHooked = false
+local function HookItemTags()
+    if tagsHooked or not (TooltipDataProcessor and Enum.TooltipDataType) then return end
+    tagsHooked = true
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip)
+        if tip == GameTooltip then ItemTags(tip) end
+    end)
+end
+
 -- pinned and recent items' own switches (they were on the options page)
 local function Refresh()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
@@ -2963,6 +3044,7 @@ local function Build()
     clip:SetWidth(W + OUT)
     clip:SetClipsChildren(true)
     panel = CreateFrame("Frame", nil, clip)
+    HookItemTags()
     panel:SetWidth(W)
     panel:EnableMouse(true)
     panel:Hide()

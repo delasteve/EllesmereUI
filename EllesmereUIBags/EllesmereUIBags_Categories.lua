@@ -731,8 +731,9 @@ local function RuleSet(p, key)
     return set
 end
 
+-- true when the item matches, and the Match Any Of rule it matched (nil: none)
 local function SetMatch(set, itemLink, bag, slot, quality)
-    local held = false
+    local held, anyHit = false, nil
     local all = set.all
     if all and HasConditions(all) then
         if not RuleMatch(all, itemLink, bag, slot, quality) then return false end
@@ -740,14 +741,15 @@ local function SetMatch(set, itemLink, bag, slot, quality)
     end
     if set.any then
         local some, hit = false, false
-        for _, r in ipairs(set.any) do
+        for i, r in ipairs(set.any) do
             if HasConditions(r) then
                 some = true
-                if RuleMatch(r, itemLink, bag, slot, quality) then hit = true; break end
+                if RuleMatch(r, itemLink, bag, slot, quality) then hit = i; break end
             end
         end
         if some and not hit then return false end
         held = held or some
+        anyHit = hit or nil
     end
     if not held then return false end
     if set.none then
@@ -755,7 +757,15 @@ local function SetMatch(set, itemLink, bag, slot, quality)
             if HasConditions(r) and RuleMatch(r, itemLink, bag, slot, quality) then return false end
         end
     end
-    return true
+    return true, anyHit
+end
+
+-- whether an item matches a category's rule set, and the index of the Match
+-- Any Of rule it matched (nil when it held by Must Match All alone)
+function CategoryManager:RuleSetMatch(key, itemLink, bag, slot)
+    local set = RuleSet(BP(), key)
+    if not set then return false end
+    return SetMatch(set, itemLink, bag, slot)
 end
 
 function CategoryManager:CurrentExpansion()

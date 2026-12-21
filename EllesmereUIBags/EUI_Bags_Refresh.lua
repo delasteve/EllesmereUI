@@ -1333,6 +1333,7 @@ local function RefreshWindow(win)
     end
 
     local curY = ns.RenderGridView(win, liveItems, displayItems, liveEmpty, child, columns, gridW, gridPadX, showPinned, pinnedSet)
+    ns.SyncPlusCells()  -- the "+" cells it placed: shown or plain (Show + Cells)
 
     -- Compact: the window drops the remainder its widest band leaves short of
     -- the columns, less than a cell (ns.CompactBagsContentW). While open it

@@ -847,6 +847,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     -- Fill Rows With Empty Slots: off, the cosmetic row-filler pads keep their
     -- room but draw nothing (a held block's freed cells still show)
     local fillRows = BP().bagFillRowPads ~= false
+    -- the "+" cells: placed, or left out while hidden (Show + Cells)
+    local plusOn = ns.PlusCellsPlaced()
+    ns.plusLaidOut = plusOn
 
     local function RenderEmptyPad(itemCount, padCount)
         for p = 1, padCount do
@@ -901,6 +904,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     -- The assign "+" after a block RenderItemBlock drew (cells: its cells): on
     -- the items' last row, else on a row of its own
     local function PlaceAssignAfter(cells, key)
+        if not plusOn then return end
         local remainder = cells % columns
         if remainder ~= 0 or cells == 0 then
             curY = curY + (SLOT_SIZE + SPACING)
@@ -937,6 +941,14 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local categoryGap = math.max(8, SPACING * 3)
             local gapKey = holdOn and holdSection[buckets]
             if gapKey then gapKey = gapKey .. ns.Hold.GAP end
+            -- with the "+" cells left out, a bucket kept only for its "+" has no cells
+            if not plusOn then
+                local kept = {}
+                for _, b in ipairs(buckets) do
+                    if (holdOn and holdCells[b] or #b.items) > 0 then kept[#kept + 1] = b end
+                end
+                buckets = kept
+            end
 
             -- Prepare the headers first so their text widths can reserve enough
             -- horizontal space before the buckets are packed into rows.
@@ -949,7 +961,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 SetBagFont(header._label, math.max(8, catTitleSize - 2))
 
                 local cells = holdOn and holdCells[bucket] or #bucket.items
-                bucket._assignKey = bucket.assignKey or (index == 1 and assignCatKey) or nil
+                bucket._assignKey = plusOn and (bucket.assignKey or (index == 1 and assignCatKey)) or nil
                 local itemCount = cells + (bucket._assignKey and 1 or 0)
                 local span = math.min(columns, itemCount)
                 local bucketWidth = span * stride - SPACING
@@ -1163,7 +1175,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local assignShown = false
             for _, bucket in ipairs(buckets) do
                 local cells = holdOn and holdCells[bucket] or #bucket.items
-                if cells > 0 or bucket.assignKey then
+                if cells > 0 or (plusOn and bucket.assignKey) then
                     subHeaderIdx = subHeaderIdx + 1
                     local header = GetOrCreateExpSubHeader(subHeaderIdx)
                     header:SetParent(child)
@@ -1243,7 +1255,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
             local pinItemCount = #pinItems
             if holdOn then pinItemCount = HoldPads(RenderEmptyPad, ns.Hold.LABEL .. EllesmereUI.L("Pinned Items"), pinItemCount) end
-            do
+            if plusOn then
                 local pinIdx = pinItemCount + 1
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -1527,7 +1539,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             if holdOn then itemCount = HoldPads(RenderEmptyPad, holdKey, itemCount) end
 
             -- Pin "+" button: a regular empty slot with a "+" overlay on top
-            if showPinAdd then
+            if showPinAdd and plusOn then
                 local pinIdx = itemCount + 1
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -1546,7 +1558,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             -- Assign "+" button: for categories that accept item assignments
-            if assignCatIdx and EUI_CategoryManager
+            if plusOn and assignCatIdx and EUI_CategoryManager
                and EUI_CategoryManager:CanAssignToCategory(assignCatIdx) then
                 local cats = EUI_CategoryManager:GetCategories()
                 local aCat = cats[assignCatIdx]
@@ -1627,9 +1639,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local m = {
                         cat = mc, items = items,
                         how = (armorySlotGrouping and IsArmoryGearCategory(mc) and "slot") or (nest and "exp") or "flat",
-                        assign = EUI_CategoryManager:CanAssignToCategory(mi) and mc._defaultName or nil,
+                        assign = plusOn and EUI_CategoryManager:CanAssignToCategory(mi) and mc._defaultName or nil,
                     }
-                    -- an empty one shows only for its "+" (one it keeps when empty)
+                    -- an empty one shows only for its placed "+" (one it keeps when empty)
                     m.show = #items > 0 or (m.assign ~= nil and not ns.DropsWhenEmpty(mc))
                     if m.how ~= "flat" then anyNest = true end
                     if m.show then visible = true end
@@ -1937,7 +1949,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
             end
             local cells = holdOn and HoldPads(RenderEmptyPad, holdKey, n) or n
-            if kind == "pinned" then
+            if kind == "pinned" and plusOn then
                 -- The pin "+" cell, a regular empty slot with the "+" overlay on top
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -2087,7 +2099,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 -- Assign "+" per member sub-section in group view, after held pads
                 local memberItemCount = #memberItems
                 if holdOn then memberItemCount = HoldPads(RenderEmptyPad, holdKey, memberItemCount) end
-                if EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi) then
+                if plusOn and EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi) then
                     local aIdx = memberItemCount + 1
                     slotIdx = slotIdx + 1
                     local aSlot = GetOrCreateSlot(slotIdx)

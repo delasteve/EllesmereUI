@@ -319,16 +319,19 @@ local function StartAddon()
             SyncDropBorder()
             -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
             ns.CompactZonesSync()
+            if BP().bagPlusCells == "drag" then ns.SyncPlusCells() end
         end
     end)
     EUI_Bags:HookScript("OnShow", function()
         cursorWatch:RegisterEvent("CURSOR_CHANGED")
         cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey()
         extDirty = true
     end)
     EUI_Bags:HookScript("OnHide", function()
         cursorWatch:UnregisterEvent("CURSOR_CHANGED")
         cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey(true)
         hoverFrame = false
         extDirty = true
         SyncDropBorder()

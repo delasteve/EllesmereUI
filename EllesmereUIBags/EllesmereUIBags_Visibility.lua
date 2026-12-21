@@ -913,7 +913,9 @@ local function Describe(r)
     if r.bind then
         parts[#parts + 1] = r.bind == "boe" and EllesmereUI.L("Bind on Equip") or EllesmereUI.L("Warbound")
     end
-    if r.expansion then
+    if r.expansion == "current" then
+        parts[#parts + 1] = EllesmereUI.L("Current Expansion")
+    elseif r.expansion then
         for _, it in ipairs(ExpList()) do if it.id == r.expansion then parts[#parts + 1] = it.name end end
     end
     if r.classID then
@@ -1033,20 +1035,27 @@ local function AddConditions(parent, key, where, i, r, pre)
     local function OneOf(field, label, items, kind)
         local cur = r[field]
         local curName
-        for _, it in ipairs(items) do if it.id == cur then curName = it.name end end
+        for _, it in ipairs(items) do if it.id == cur then curName = it.short or it.name end end
         local s = To(cur ~= nil):CreateButton(Tint(kind, label) .. (curName and Dim(curName) or ""))
         s.openKey, s.remove = pre .. "." .. field, cur ~= nil and Clear(field) or nil
         local function Is(v) return r[field] == v end
         local function Pick(v) Set(field, r[field] ~= v and v or nil) end
-        for _, it in ipairs(items) do s:CreateRadio(Tint(kind, it.name, true), Is, Pick, it.id) end
+        for _, it in ipairs(items) do s:CreateRadio(it.label or Tint(kind, it.name, true), Is, Pick, it.id) end
     end
     OneOf("bind", EllesmereUI.L("Binding"), {
         { id = "boe", name = EllesmereUI.L("Bind on Equip") },
         { id = "warbound", name = EllesmereUI.L("Warbound") },
     }, "bind")
     -- forever's items are all vanilla's
+    -- Current Expansion follows the game to its next expansion (it shows which)
     if not EllesmereUI.IS_FOREVER then
-        OneOf("expansion", EllesmereUI.L("Expansion"), ExpList(), "expansion")
+        local now, nowName = _G.EUI_CategoryManager:CurrentExpansion(), nil
+        for _, it in ipairs(ExpList()) do if it.id == now then nowName = it.name end end
+        local current = EllesmereUI.L("Current Expansion")
+        local items = { { id = "current", name = current, short = EllesmereUI.L("Current"),
+            label = Tint("expansion", current, true) .. (nowName and Dim(nowName) or "") } }
+        for _, it in ipairs(ExpList()) do items[#items + 1] = it end
+        OneOf("expansion", EllesmereUI.L("Expansion"), items, "expansion")
     end
 
     -- type: a class, then any of it or one subclass

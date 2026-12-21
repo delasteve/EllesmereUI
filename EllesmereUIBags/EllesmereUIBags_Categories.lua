@@ -649,9 +649,16 @@ local function NamesMatch(names, every, lname)
     return every == true
 end
 
+-- an expansion condition's "current": the expansion the server runs now, so
+-- it moves to the next one on its launch
+local function CurrentExpansion()
+    if GetServerExpansionLevel then return GetServerExpansionLevel() end
+    return LE_EXPANSION_LEVEL_CURRENT
+end
+
 -- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
 -- (gear only), quality (set of qualities), bind ("boe": not bound yet,
--- "warbound"), expansion, classID with subClassID, names (any of them, or
+-- "warbound"), expansion (or "current"), classID with subClassID, names (any of them, or
 -- every one with namesAll), name (the older single contains)
 local ruleLoc = ItemLocation and ItemLocation:CreateEmpty()
 local function RuleMatch(r, itemLink, bag, slot, quality)
@@ -676,7 +683,9 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         if not name then return false end
         if r.name and not name:lower():find(r.name:lower(), 1, true) then return false end
         if r.names and r.names[1] and not NamesMatch(r.names, r.namesAll, name:lower()) then return false end
-        if r.expansion and expansion ~= r.expansion then return false end
+        local want = r.expansion
+        if want == "current" then want = CurrentExpansion() end
+        if want and expansion ~= want then return false end
         if r.bind then
             local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
             local warbound = bindType == 7 or bindType == 8 or bindType == 9
@@ -742,6 +751,10 @@ local function SetMatch(set, itemLink, bag, slot, quality)
         end
     end
     return true
+end
+
+function CategoryManager:CurrentExpansion()
+    return CurrentExpansion()
 end
 
 -- a category's rule set (nil: none), the older single rule as its all

@@ -1156,19 +1156,18 @@ function CategoryManager:AddCustomCategory(name)
 
     BP().bagUserCategories[#BP().bagUserCategories + 1] = { key = key, name = name }
 
-    -- Insert into runtime list before catch-all. The saved item orders are
-    -- keyed by category index: every later category's order moves up with it.
+    -- Last in the runtime list, above only what always ends it (Junk, then
+    -- other addons' categories). The saved item orders are keyed by category
+    -- index: every later category's order moves up with it.
     local cats = self:GetCategories()
-    local catchIdx = #cats + 1
-    for i, c in ipairs(cats) do
-        if c.isCatchAll then catchIdx = i; break end
-    end
+    local at = #cats + 1
+    while at > 1 and (cats[at - 1].isJunk or cats[at - 1].isVirtual) do at = at - 1 end
     local order = BP().bagVisualOrder
     if order then
-        for i = #cats, catchIdx, -1 do order[i + 1] = order[i] end
-        order[catchIdx] = nil
+        for i = #cats, at, -1 do order[i + 1] = order[i] end
+        order[at] = nil
     end
-    table.insert(cats, catchIdx, {
+    table.insert(cats, at, {
         _defaultName  = key,
         name          = name,
         types         = {},
@@ -1177,7 +1176,7 @@ function CategoryManager:AddCustomCategory(name)
         isUserCreated = true,
     })
     self:SaveState()
-    return catchIdx
+    return at
 end
 
 -- Copy a user-created category: its icon, color, sort, empty rule, rules and

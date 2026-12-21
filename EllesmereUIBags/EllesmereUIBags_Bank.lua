@@ -3,6 +3,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIBags_Bank.lua
 --  Bank UI module - opens when interacting with a banker NPC
 --  Visually matches the Bags module with sidebar, search, and sorting
+--
+--  On retail the bank lays out through the bags' own code
+--  (EllesmereUIBags_BankWindow.lua): this file keeps the frame, header,
+--  footer, deposits, transfers and tab settings, and hands that window what
+--  it reuses (ns._bank). Its own renderer (RefreshBank, BuildBankSidebar, the
+--  buckets and the batched slots) runs on WoW Forever only.
 -------------------------------------------------------------------------------
 local EUI = EllesmereUI
 local ns = select(2, ...)  -- helpers shared with EllesmereUIBags.lua and the EUI_Bags_*.lua files (loaded first)

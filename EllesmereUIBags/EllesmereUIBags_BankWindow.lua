@@ -327,6 +327,8 @@ local function CanBuy(bankType)
         and C_Bank.CanPurchaseBankTab(bankType) and not C_Bank.HasMaxBankTabs(bankType) or false
 end
 
+-- Hide Bank Tabs in Sidebar took effect only with the old Category Sidebar
+-- on; a profile saved with it on and that sidebar off keeps its tabs
 local function TabsShown()
     return not (BP().bankHideTabsInSidebar and BP().bankCategorySidebar)
 end

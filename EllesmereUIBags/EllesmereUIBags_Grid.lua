@@ -1675,9 +1675,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         -- A turned-off category shows no section (its items are in the catch-all's)
         local dc = BP().bagDisabledCategories
         -- Separated set categories (Split Set Gear by Set's Separate Sets in Bags) draw
-        -- right after their Item Set Gear anchor's section, or the section of the group
-        -- holding it: they move with it in the sidebar and hide with it (a set
-        -- category's own index is fixed until the list is built again).
+        -- right after their Item Set Gear anchor's section. With the anchor in a group,
+        -- a split group has them as members after the anchor; a merged one has them before
+        -- its section when no category that is on comes before the anchor in it, else after
+        -- it. They hide with the anchor (a set category's own index is fixed until the
+        -- list is built again).
         -- nest: their anchor's section's Nest by Expansion
         local function RenderSetSections(nest)
             if EUI_CategoryManager:FoldSetChildren() then return end
@@ -1868,6 +1870,30 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                         local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
                         -- Split Groups by Category: each item's member
                         local owner = not compactOn and ns.SplitGroup(cat.groupName) and {} or nil
+                        -- the Item Set Gear anchor while its sets are separated and on
+                        local anchor
+                        if not EUI_CategoryManager:FoldSetChildren() then
+                            for _, mi in ipairs(members) do
+                                local mc = cats[mi]
+                                if mc.isSetGear then
+                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then anchor = mi end
+                                    break
+                                end
+                            end
+                        end
+                        -- a split group: the sets are members of it
+                        if owner and anchor then
+                            local withSets = {}
+                            for _, mi in ipairs(members) do
+                                withSets[#withSets + 1] = mi
+                                if mi == anchor then
+                                    for i, c in ipairs(cats) do
+                                        if c.isEquipSet then withSets[#withSets + 1] = i end
+                                    end
+                                end
+                            end
+                            members, anchor = withSets, nil
+                        end
                         local merged = {}
                         for _, mi in ipairs(members) do
                             if itemsByCat[mi] then
@@ -1896,19 +1922,15 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                         local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, dc)
                         if firstOn then
                             local nest = ns.NestByExpansion(nil, cat.groupName)
+                            -- first in the group: its sets lead it, and fold on their own
+                            if anchor == firstOn then RenderSetSections(nest) end
                             if not (owner and RenderSplitGroup(cat.groupName, members, merged, owner, nest)) then
                                 RenderSection(cat.groupName, merged, false, nil, nil, firstOn, nest)
                             end
-                            for _, mi in ipairs(members) do
-                                local mc = cats[mi]
-                                if mc and mc.isSetGear and not mc.isEquipSet then
-                                    -- its set sections fold with the group
-                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc)
-                                       and not ns.SectionCollapsed("group:" .. cat.groupName) then
-                                        RenderSetSections(nest)
-                                    end
-                                    break
-                                end
+                            -- after it: its sets fold with the group
+                            if anchor and anchor ~= firstOn
+                               and not ns.SectionCollapsed("group:" .. cat.groupName) then
+                                RenderSetSections(nest)
                             end
                         end
                     end

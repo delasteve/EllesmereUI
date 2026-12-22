@@ -185,6 +185,11 @@ local function GetOrCreateSlot(idx, win)
     win = win or W
     local itemSlots = win._itemSlots
     if itemSlots[idx] then return itemSlots[idx] end
+    -- a read-only window (the offline view) makes its own display buttons
+    if win.MakeSlot then
+        itemSlots[idx] = win.MakeSlot()
+        return itemSlots[idx]
+    end
     -- NEVER CreateFrame a secure ContainerFrameItemButtonTemplate in combat -- a button
     -- born in combat is tainted (UseContainerItem() -> ADDON_ACTION_FORBIDDEN in M+/Delves).
     -- Pre-warmed pool covers normal counts; past it, callers skip the slot until PLAYER_REGEN_ENABLED
@@ -366,6 +371,12 @@ ns.RenderBagSection = RenderBagSection
 -- reagentSection: the button sits in a Reagent Bag section (no Reagent Bag Icon there)
 local function RenderButton(btn, data, _, col, row, startX, currentY, _, interactiveEmpties, reagentSection)
     local parent = btn:GetParent()
+    if W.PaintItem then
+        PlaceGridSlot(parent, col, row, startX, currentY)
+        parent:Show()
+        W.PaintItem(btn, data)
+        return
+    end
     PlaceGridSlot(parent, col, row, startX, currentY)
     parent:Show()
     btn:Show()
@@ -795,6 +806,9 @@ local function CollapseOnClick(self)
     for _, w in ipairs(ns.Windows or { EUI_Bags }) do
         if w:IsVisible() and w.RefreshInventory then w:RefreshInventory() end
     end
+    -- a read-only window is not in ns.Windows
+    local win = self:GetParent()._win
+    if win.readOnly then win.Repaint() end
 end
 local function CollapseOnEnter(self)
     self:GetParent()._label:SetAlpha(0.8)
@@ -895,9 +909,10 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     -- Fill Rows With Empty Slots: off, the cosmetic row-filler pads keep their
     -- room but draw nothing (a held block's freed cells still show)
     local fillRows = BP().bagFillRowPads ~= false
-    -- the "+" cells: placed, or left out while hidden (Show + Cells)
-    local plusOn = ns.PlusCellsPlaced()
-    ns.plusLaidOut = plusOn
+    -- the "+" cells: placed, or left out while hidden (Show + Cells); a
+    -- read-only window has none
+    local plusOn = not win.readOnly and ns.PlusCellsPlaced()
+    if not win.readOnly then ns.plusLaidOut = plusOn end
 
     local function RenderEmptyPad(itemCount, padCount)
         for p = 1, padCount do

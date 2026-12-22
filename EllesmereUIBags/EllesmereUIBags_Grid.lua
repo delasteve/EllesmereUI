@@ -844,26 +844,67 @@ local function ShowCollapseButton(hdr, key, collapsed, keys)
     if collapsed then hdr._label:SetText((hdr._label:GetText() or "") .. COLLAPSE_ARROW) end
 end
 
+-- A header's icon, as text before its name (Header Icons), or ""
+local function HeaderIcon(level, cat)
+    local icons = BP().bagHeaderIcons
+    if not (cat and cat.icon and (icons == "both" or icons == level)) then return "" end
+    if cat.isAtlas then return "|A:" .. cat.icon .. ":0:0|a " end
+    return "|T" .. EllesmereUI.ClientIcon(cat.icon) .. ":0:0:0:0:64:64:5:59:5:59|t "
+end
 -- A header's text with Header Counts and Header Icons. level: "group" (a group,
 -- or a category outside one) or "category" (one inside a group, and the labels
 -- under it). cat: whose icon it can show. A folded header keeps its count
 local function HeaderText(text, n, level, cat, folded)
-    local p = BP()
-    local icons = p.bagHeaderIcons
-    if cat and cat.icon and (icons == "both" or icons == level) then
-        if cat.isAtlas then
-            text = "|A:" .. cat.icon .. ":0:0|a " .. text
-        else
-            text = "|T" .. EllesmereUI.ClientIcon(cat.icon) .. ":0:0:0:0:64:64:5:59:5:59|t " .. text
-        end
-    end
-    local counts = p.bagHeaderCounts or "both"
+    text = HeaderIcon(level, cat) .. text
+    local counts = BP().bagHeaderCounts or "both"
     if folded or counts == "both" or counts == level then text = text .. " (" .. n .. ")" end
     return text
 end
 -- a group shows its first category's icon, as in the sidebar
 local function GroupIconCat(group)
     return EUI_CategoryManager:GetCategories()[EUI_CategoryManager:GetGroupMembers(group)[1]]
+end
+
+-- whether a category that is on belongs to a split group (a set: by its anchor)
+local function InSplitGroup(cat)
+    local group = (cat.setAnchor or cat).groupName
+    return group and ns.SplitGroup(group)
+        and not (cat.isEquipSet and EUI_CategoryManager:FoldSetChildren())
+        and not EUI_CategoryManager:IsCategoryOff(cat, BP().bagDisabledCategories)
+end
+local function AnyInSplitGroup(cats)
+    for _, cat in ipairs(cats) do
+        if InSplitGroup(cat) then return true end
+    end
+    return false
+end
+-- Category Headers, Beside Items: the px the names' column needs so that no word
+-- of a split group's category breaks, its icon and indent included.
+-- It counts each one that is on, so the column stays put as items come and go.
+local nameFS
+local NAME_INDENT = 12  -- a split group's categories, under its name
+-- names above: what is under a header row, in from it. The room right of the
+-- grid holds it, so the window keeps its width
+local GRID_INDENT = 8
+local function NameColumnWidth(cats, size)
+    if not nameFS then
+        nameFS = UIParent:CreateFontString(nil, "ARTWORK")
+        nameFS:Hide()
+    end
+    SetBagFont(nameFS, math.max(8, size - 1))
+    local widest = 0
+    for _, cat in ipairs(cats) do
+        if InSplitGroup(cat) then
+            local lead = HeaderIcon("category", cat)
+            for word in cat.name:gmatch("%S+") do
+                nameFS:SetText(lead .. word)
+                widest = math.max(widest, nameFS:GetUnboundedStringWidth() or 0)
+                lead = ""
+            end
+        end
+    end
+    -- the gap's 8, a px to spare
+    return math.ceil(widest) + NAME_INDENT + 9
 end
 
 -- A held block of n items keeps its cells: padFn(n, count) pads the rest; returns the cells
@@ -914,6 +955,12 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
         hdr._line:SetPoint("RIGHT", hdr, "RIGHT", -SPACING, 0)
         hdr._line:Show()  -- a split group's category hides its own
+        if hdr._beside then
+            hdr._beside = nil
+            hdr._label:ClearAllPoints()
+            hdr._label:SetPoint("LEFT", hdr, "LEFT", 0, 0)
+            hdr._label:SetWidth(0)
+        end
         SetBagFont(hdr._label, catTitleSize)
         SetBagFont(hdr._hint, catTitleSize - 1)
     end
@@ -931,6 +978,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
 
     -- Items position relative to scroll child (startX = padding only, no sidebar offset)
     local startX = gridPadX + 5
+    -- (the offline view's window has no bar of its own)
+    if win._scrollTrack then win._scrollTrack:SetWidth(ns._bagsInternals.SCROLLBAR_HIT_W) end
     local curY = -6
     local slotIdx = 0
     if compactOn then ns.CompactBagsBegin(holdOn, win) end
@@ -1642,8 +1691,52 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         local headerIdx = 0
         local expSubIdx = 0
 
+        -- Category Headers, Beside Items: a split group's categories have their names
+        -- in whole columns at the left, as many as the longest word needs while 4
+        -- stay for the items; a window too narrow for about 100 px of names keeps
+        -- them above. Groups and other categories keep their header row, and every
+        -- section's items start right of the names
+        -- With a split group and the names above, what is under a header row sits a
+        -- little in from it instead
+        local nested = AnyInSplitGroup(cats)
+        local nameCols = math.ceil(100 / (SLOT_SIZE + SPACING))
+        local beside = nested and BP().bagCategoryHeaders == "beside" and columns - nameCols >= 4
+        if beside then
+            local need = math.ceil(NameColumnWidth(cats, catTitleSize) / (SLOT_SIZE + SPACING))
+            nameCols = math.max(nameCols, math.min(need, columns - 4))
+        end
+        -- WoW Forever's bar sits further in: its click area leaves the last slot free
+        if nested and not beside and not compactOn and W._scrollTrack and W._scrollRightInset < -1 then
+            W._scrollTrack:SetWidth(ns._bagsInternals.SCROLLBAR_HIT_W - 4)
+        end
+        local nameW = nameCols * (SLOT_SIZE + SPACING)
+        -- the items' own grid: right of the names and narrower, or indented; dir -1
+        -- undoes it
+        local function ShiftGrid(dir)
+            if not beside then startX = startX + dir * GRID_INDENT; return end
+            startX, columns, gridW = startX + dir * nameW, columns - dir * nameCols, gridW - dir * nameW
+        end
+        -- a header's name in that column, wrapped, with a rule over it
+        local function NameBeside(hdr, rule)
+            hdr._beside = true
+            hdr._label:ClearAllPoints()
+            hdr._label:SetPoint("TOPLEFT", hdr, "TOPLEFT", NAME_INDENT, -3)
+            hdr._label:SetWidth(nameW - 8 - NAME_INDENT)
+            hdr._line:SetShown(rule)
+            if rule then
+                hdr._line:ClearAllPoints()
+                hdr._line:SetPoint("TOPLEFT", hdr, "TOPLEFT", NAME_INDENT, 4)
+                hdr._line:SetPoint("TOPRIGHT", hdr, "TOPRIGHT", -SPACING, 4)
+            end
+        end
+        -- the bottom of a row from top: a name can be taller than its items
+        local function BelowName(hdr, top)
+            return math.min(curY, top - (hdr._label:GetStringHeight() or 0) - 9) - 3
+        end
+
+        -- Draws a section; returns true when it shifted the grid.
         -- tintKey: the color key of a section with no category to file into (Pinned / Recent Items)
-        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, tintKey)
+        local function DrawSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, tintKey)
             local itemCount = #sectionItems
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
@@ -1751,6 +1844,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             hdr:Show()
             curY = curY - 22
             if collapsed then curY = curY - 4; return end
+            if nested then ShiftGrid(1) end
 
             if how ~= "flat" then
                 local buckets = BuildSubSections(sectionItems, how)
@@ -1759,7 +1853,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local aCat = assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)
                         and cats[assignCatIdx]
                     expSubIdx = RenderBuckets(buckets, expSubIdx, aCat and aCat._defaultName, reagentSection)
-                    return
+                    return nested
                 end
             end
 
@@ -1837,6 +1931,10 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local totalInSection = itemCount + math.max(padCount, 0)
             local sectionRows = math.ceil(totalInSection / columns)
             curY = curY - (sectionRows * (SLOT_SIZE + SPACING)) - 6
+            return nested
+        end
+        local function RenderSection(...)
+            if DrawSection(...) then ShiftGrid(-1) end
         end
 
         local hiddenSet = BP().bagHiddenInAllItems or {}
@@ -1910,6 +2008,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 curY = curY - 4
                 return true
             end
+            if not beside then ShiftGrid(1) end
 
             local groupKeys = {}  -- its categories (Shift-click)
             -- a category's header: smaller than its group's and without the line.
@@ -1929,7 +2028,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
 
             -- Compact Sub-Sections: one packing, each category a unit that keeps
             -- its sub-sections together under its header
-            if RenderCompactBuckets then
+            if RenderCompactBuckets and not beside then
                 local all = {}
                 for _, m in ipairs(shown) do
                     local n = #m.items
@@ -1959,9 +2058,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
                 if holdOn then holdSection[all] = holdKey end
                 expSubIdx = RenderBuckets(all, expSubIdx)
+                ShiftGrid(-1)
                 return true
             end
 
+            local firstRow = true
             for _, m in ipairs(shown) do
                 local n = #m.items
                 local key = holdOn and m.cat._defaultName
@@ -1979,9 +2080,16 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     t:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
                     t:SetWidth(gridW)
                     t:Show()
-                    curY = curY - 20
+                    local top = curY
+                    if beside then
+                        NameBeside(t, not firstRow)
+                        if not shut then ShiftGrid(1) end
+                    else
+                        curY = curY - 20
+                    end
+                    firstRow = false
                     if shut then
-                        curY = curY - 4
+                        curY = curY - (beside and 24 or 4)
                     elseif how == "flat" then
                         local cells = key and ns.Hold.Cells(W.key, key, n) or n
                         RenderItemBlock(m.items, m.cat.isReagentBag, cells)
@@ -1990,8 +2098,13 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     else
                         expSubIdx = RenderBuckets(buckets, expSubIdx, m.assign, m.cat.isReagentBag)
                     end
+                    if beside then
+                        if not shut then ShiftGrid(-1) end
+                        curY = BelowName(t, top)
+                    end
                 end
             end
+            if not beside then ShiftGrid(-1) end
             return true
         end
         for ci, cat in ipairs(cats) do

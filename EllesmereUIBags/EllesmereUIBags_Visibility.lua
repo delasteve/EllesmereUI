@@ -1405,6 +1405,20 @@ local function AddSlotGroupOptions(root)
     Switch(root, EllesmereUI.L("Fill Rows With Empty Slots"), function() return p.bagFillRowPads ~= false end,
         function(v) p.bagFillRowPads = v and true or false end,
         EllesmereUI.L("Fills the rest of each row with empty slots. Off, rows end at their last item."))
+    do
+        local above, beside = EllesmereUI.L("Above Items"), EllesmereUI.L("Beside Items")
+        local e = root:CreateButton(EllesmereUI.L("Category Headers") .. Dim(p.bagCategoryHeaders == "beside" and beside or above))
+        e.openKey = "catheaders"
+        e.tip = EllesmereUI.L("Where a category's name goes in a group with Group by Category on. Beside Items uses a column at the left, and needs a window wide enough for it.")
+        local function Is(v) return p.bagCategoryHeaders == v end
+        local function Set(v)
+            p.bagCategoryHeaders = v
+            EUI_Bags:ResetLayoutWidths()
+            ns.RepaintShared()
+        end
+        e:CreateRadio(above, Is, Set, "above")
+        e:CreateRadio(beside, Is, Set, "beside")
+    end
     -- which headers show a count, and which an icon
     local function Which(label, key, tip)
         local words = { both = EllesmereUI.L("Group and Category"), group = EllesmereUI.L("Group"),

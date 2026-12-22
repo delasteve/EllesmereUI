@@ -1656,8 +1656,10 @@ end
 
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
 -- a group's first member for its header). rename and change icon are the
--- cog's own, so a menu opened elsewhere asks for them here (withRename)
-local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn)
+-- cog's own, so a menu opened elsewhere asks for them here (withRename).
+-- view, items: where the cog wants the entries for how it shows and what it holds
+local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn, view, items)
+    view, items = view or rootDescription, items or rootDescription
     local cats = EUI_CategoryManager:GetCategories()
     local cat = cats[catIdx]
     if not cat or cat.isEquipSet or cat.isVirtual then return end
@@ -1681,7 +1683,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end)
             end
             local folded = ns.IsGroupCollapsed(myGroup)
-            rootDescription:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
+            view:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
                 ns.SetGroupCollapsed(myGroup, not folded)
             end)
             rootDescription:CreateButton(EllesmereUI.L("Disband Group"), function()
@@ -1692,7 +1694,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 ns.RepaintShared()
             end)
             local groupHidden = hiddenSet[myGroup]
-            rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+            view:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                 hiddenSet[myGroup] = not groupHidden or nil
                 ns.RepaintShared()
             end)
@@ -1754,7 +1756,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 and not (cat.isReagentBag and BP().bagCategorizeReagents == true) then
                 local catKey = cat._defaultName
                 local catHidden = hiddenSet[catKey]
-                rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+                view:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                     hiddenSet[catKey] = not catHidden or nil
                     ns.RepaintShared()
                 end)
@@ -1766,7 +1768,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY then
             local catKey = cat._defaultName
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
-            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
+            items:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
                 EUI_Bags:RefreshInventory()
                 ns.RefreshOpenBank()
@@ -1789,10 +1791,10 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
 end
 
 -- the visibility menu's cog: a category's entries past its rename and change icon
-function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
+function ns.AddCategoryMenu(root, catIdx, isGroupHeader, view, items)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat then return end
-    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false)
+    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false, nil, view, items)
 end
 
 -- a sidebar row's right click: the whole menu

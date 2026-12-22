@@ -559,7 +559,6 @@ Categories
 Categories can be dragged\nto reorder them.
 Categorize Reagent Bag Items
 Category
-Category Headers
 Cavern
 Censer
 Center
@@ -692,6 +691,7 @@ Combat text
 Combine Spell Name and Target
 Combined Width %
 Combined with Spell Name
+Compact
 Compact Sub-Sections
 Comparisons
 Completed: %s
@@ -733,6 +733,7 @@ Could not load talent loadout %s.
 Could not switch specialization.
 Council can manage queue
 Countdown
+Counts
 Counts the fifth bag apart from your other bags.
 Create
 Create Custom Buff Manager
@@ -1121,6 +1122,7 @@ GLOW TEMPLATE
 GROUP
 Gay Loot Council
 Gay Mode
+Gear Slot
 Gear in several sets goes to the first one.
 Gear set %1$s did not fully equip: %2$d item(s) missing (check your bank).
 Gear set %1$s did not fully equip: %2$d item(s) missing.
@@ -1159,6 +1161,7 @@ Gradient Picker
 Graphics changed by Optimize My FPS and Graphics stay as they are. To undo them, click Restore My Graphics Settings first.
 Great Vault
 Group
+Group By
 Group Filters Settings
 Group Finder
 Group Finder Preview
@@ -1166,9 +1169,6 @@ Group Finder has been turned off because Premade Groups Filter is loaded.
 Group Role
 Group a part together.
 Group and Category
-Group by Category
-Group by Expansion
-Group by Gear Slot
 Groups each category's items by expansion.
 Groups the built-in gear categories and item sets by equip slot. Other categories and groups turn it on in their own menu.
 Groups with this boss alive
@@ -1190,8 +1190,7 @@ Hash at %1$s
 Haste
 Haunted
 Have the tier set, need the trinket
-Header Counts
-Header Icons
+Headers
 Heal
 Heal absorb
 Heal absorb, abbreviated
@@ -1274,6 +1273,7 @@ Icon on Right
 Icon opacity while on cooldown (1-100%)
 Icon text
 Icon:
+Icons
 If you go, stand nowhere near anything glowing.
 Ignore
 Ignore Pets
@@ -2538,7 +2538,7 @@ Turn its keybind off to edit base settings or other overrides.
 Turn off Dark Mode to edit base settings or other overrides.
 Turn off Gamepad Mode to edit base settings or other overrides.
 Turn off all other addons to test EUI.
-Turn on Group by Category for this category's group first.
+Turn on Group By Category for this category's group first.
 Turn your other addons back on.
 Turning it on takes effect immediately, no reload needed. The Kick Tracker is under Mythic+ Tools in /eui.
 Turns EUI off for every character, then reloads the UI
@@ -2662,7 +2662,7 @@ Wheel Down
 Wheel Up
 When %1$s Is
 When the mouse is over an enemy or no unit at all, this key casts the spell on yourself. Whatever else the key is bound to no longer fires.
-Where a category's name goes in a group with Group by Category on. Beside Items uses a column at the left, and needs a window wide enough for it.
+Where a category's name goes in a group with Group By Category on. Beside Items uses a column at the left, and needs a window wide enough for it.
 Which headers show how many items they hold. Category covers the labels under it too. A folded header always shows its count.
 Which headers show their sidebar icon. A category outside a group follows Group.
 Whisper

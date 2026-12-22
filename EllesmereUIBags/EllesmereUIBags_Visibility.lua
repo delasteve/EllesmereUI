@@ -601,6 +601,12 @@ function Rec:CreateDivider()
     return e
 end
 
+-- another recorded list's entries, after a divider
+function Rec:Append(other)
+    self:CreateDivider()
+    for _, e in ipairs(other.list) do self.list[#self.list + 1] = e end
+end
+
 -- the open menu's divider lines. reached through the entries' methods: the
 -- panel paint is at lua's upvalue limit
 local MenuLines = { n = 0, H = 9 }
@@ -1380,10 +1386,23 @@ local function AddRecentOptions(root)
         EllesmereUI.L("Shows one entry per item with the amount picked up."))
 end
 
--- slot sub-headers in the gear categories (they were on the options page);
--- Compact Sub-Sections only under the Grid display
-local function AddSlotGroupOptions(root)
+-- the Group By row: its entries go in it, and closed it names what is on
+local function GroupByRow(root)
+    local e = root:CreateButton(EllesmereUI.L("Group By"))
+    e.openKey = "groupby"
+    local on = {}
+    local function Note(v, label)
+        if v then on[#on + 1] = label end
+        e.text = EllesmereUI.L("Group By") .. Dim(#on == 0 and EllesmereUI.L("None")
+            or #on == 3 and EllesmereUI.L("All") or table.concat(on, ", "))
+    end
+    return e, Note
+end
+
+-- All Items' own settings: Group By, then the Grid display's Headers and Layout
+local function AddAllItemsOptions(root)
     local p = BP()
+    local grid = p.bagDisplayMode ~= "list" and p.bagDisplayMode ~= "compact"
     local dc = p.bagDisabledCategories
     local armorOff = dc and dc["Armor"] == true
     local function Relayout(key)
@@ -1392,38 +1411,31 @@ local function AddSlotGroupOptions(root)
             EUI_Bags:ResetLayoutWidths()
         end
     end
-    local bySlot = Switch(root, EllesmereUI.L("Group by Gear Slot"), function() return p.bagArmoryGroupBySlot == true end,
+    local by, Note = GroupByRow(root)
+    if grid then
+        Switch(by, EllesmereUI.L("Category"), function() return p.bagSplitGroupsByCategory == true end,
+            function(v) p.bagSplitGroupsByCategory = v end,
+            EllesmereUI.L("Shows each category in a group as its own sub-section."))
+        Note(p.bagSplitGroupsByCategory == true, EllesmereUI.L("Category"))
+    end
+    Switch(by, EllesmereUI.L("Expansion"), function() return p.bagNestByExpansion == true end,
+        function(v) p.bagNestByExpansion = v end, EllesmereUI.L("Groups each category's items by expansion."))
+    Note(p.bagNestByExpansion == true, EllesmereUI.L("Expansion"))
+    local bySlot = Switch(by, EllesmereUI.L("Gear Slot"), function() return p.bagArmoryGroupBySlot == true end,
         Relayout("bagArmoryGroupBySlot"),
         EllesmereUI.L("Groups the built-in gear categories and item sets by equip slot. Other categories and groups turn it on in their own menu."))
     bySlot.off = armorOff
     bySlot.offTip = EllesmereUI.DisabledTooltip("Armor")
-    local mode = p.bagDisplayMode
-    if mode == "list" or mode == "compact" then return end
-    Switch(root, EllesmereUI.L("Compact Sub-Sections"), function() return p.bagCompactArmorySlotGroups == true end,
-        Relayout("bagCompactArmorySlotGroups"),
-        EllesmereUI.L("Places small sub-sections side by side: a group's categories, expansions and equip slots."))
-    Switch(root, EllesmereUI.L("Fill Rows With Empty Slots"), function() return p.bagFillRowPads ~= false end,
-        function(v) p.bagFillRowPads = v and true or false end,
-        EllesmereUI.L("Fills the rest of each row with empty slots. Off, rows end at their last item."))
-    do
-        local above, beside = EllesmereUI.L("Above Items"), EllesmereUI.L("Beside Items")
-        local e = root:CreateButton(EllesmereUI.L("Category Headers") .. Dim(p.bagCategoryHeaders == "beside" and beside or above))
-        e.openKey = "catheaders"
-        e.tip = EllesmereUI.L("Where a category's name goes in a group with Group by Category on. Beside Items uses a column at the left, and needs a window wide enough for it.")
-        local function Is(v) return p.bagCategoryHeaders == v end
-        local function Set(v)
-            p.bagCategoryHeaders = v
-            EUI_Bags:ResetLayoutWidths()
-            ns.RepaintShared()
-        end
-        e:CreateRadio(above, Is, Set, "above")
-        e:CreateRadio(beside, Is, Set, "beside")
-    end
-    -- which headers show a count, and which an icon
-    local function Which(label, key, tip)
-        local words = { both = EllesmereUI.L("Group and Category"), group = EllesmereUI.L("Group"),
-            category = EllesmereUI.L("Category"), none = EllesmereUI.L("None") }
-        local e = root:CreateButton(label .. Dim(words[p[key]] or words.both))
+    Note(p.bagArmoryGroupBySlot == true and not armorOff, EllesmereUI.L("Gear Slot"))
+    if not grid then return end
+
+    local above, beside = EllesmereUI.L("Above Items"), EllesmereUI.L("Beside Items")
+    local place = p.bagCategoryHeaders == "beside" and beside or above
+    local heads = root:CreateButton(EllesmereUI.L("Headers") .. Dim(place))
+    heads.openKey = "headers"
+    -- one setting with a few choices: value, label, ...
+    local function Pick(label, key, now, tip, ...)
+        local e = heads:CreateButton(label .. Dim(now))
         e.openKey, e.tip = key, tip
         local function Is(v) return p[key] == v end
         local function Set(v)
@@ -1431,16 +1443,39 @@ local function AddSlotGroupOptions(root)
             EUI_Bags:ResetLayoutWidths()
             ns.RepaintShared()
         end
-        for _, v in ipairs({ "both", "group", "category", "none" }) do e:CreateRadio(words[v], Is, Set, v) end
+        for i = 1, select("#", ...), 2 do
+            local v, text = select(i, ...)
+            e:CreateRadio(text, Is, Set, v)
+        end
     end
-    Which(EllesmereUI.L("Header Counts"), "bagHeaderCounts",
+    Pick(EllesmereUI.L("Position"), "bagCategoryHeaders", place,
+        EllesmereUI.L("Where a category's name goes in a group with Group By Category on. Beside Items uses a column at the left, and needs a window wide enough for it."),
+        "above", above, "beside", beside)
+    -- which headers show a count, and which an icon
+    local words = { both = EllesmereUI.L("Group and Category"), group = EllesmereUI.L("Group"),
+        category = EllesmereUI.L("Category"), none = EllesmereUI.L("None") }
+    local function Which(label, key, tip)
+        Pick(label, key, words[p[key]] or words.both, tip,
+            "both", words.both, "group", words.group, "category", words.category, "none", words.none)
+    end
+    Which(EllesmereUI.L("Counts"), "bagHeaderCounts",
         EllesmereUI.L("Which headers show how many items they hold. Category covers the labels under it too. A folded header always shows its count."))
-    Which(EllesmereUI.L("Header Icons"), "bagHeaderIcons",
+    Which(EllesmereUI.L("Icons"), "bagHeaderIcons",
         EllesmereUI.L("Which headers show their sidebar icon. A category outside a group follows Group."))
+
+    local packed = p.bagCompactArmorySlotGroups == true
+    local layout = root:CreateButton(EllesmereUI.L("Layout") .. Dim(packed and EllesmereUI.L("Compact") or EllesmereUI.L("Normal")))
+    layout.openKey = "layout"
+    Switch(layout, EllesmereUI.L("Compact Sub-Sections"), function() return p.bagCompactArmorySlotGroups == true end,
+        Relayout("bagCompactArmorySlotGroups"),
+        EllesmereUI.L("Places small sub-sections side by side: a group's categories, expansions and equip slots."))
+    Switch(layout, EllesmereUI.L("Fill Rows With Empty Slots"), function() return p.bagFillRowPads ~= false end,
+        function(v) p.bagFillRowPads = v and true or false end,
+        EllesmereUI.L("Fills the rest of each row with empty slots. Off, rows end at their last item."))
 end
 
 -- one Group by entry of a group's or category's menu: Default (what it
--- inherits), On or Off. offTip: grayed out, and why
+-- inherits), On or Off. offTip: grayed out, and why. Returns whether it is on
 local function AddGroupBy(root, label, openKey, inherited, Get, Set, offTip)
     local function Word(v) return v and EllesmereUI.L("On") or EllesmereUI.L("Off") end
     local choice
@@ -1453,6 +1488,8 @@ local function AddGroupBy(root, label, openKey, inherited, Get, Set, offTip)
         function() return Get() == nil end, function() Set(nil) end)
     e:CreateRadio(EllesmereUI.L("On"), Is, Set, true)
     e:CreateRadio(EllesmereUI.L("Off"), Is, Set, false)
+    if choice == nil then return inherited end
+    return choice
 end
 
 -- Group by Category, Expansion and Gear Slot for a group (cat nil) or a
@@ -1461,20 +1498,21 @@ local function AddGroupByOptions(root, key, group, cat)
     local p = BP()
     local mode = p.bagDisplayMode
     local grid = mode ~= "list" and mode ~= "compact"
+    local by, Note = GroupByRow(root)
     if not cat and grid then
-        AddGroupBy(root, EllesmereUI.L("Group by Category"), "split", p.bagSplitGroupsByCategory == true,
-            function() return ns.SplitGroupChoice(group) end, function(v) ns.SetSplitGroup(group, v) end)
+        Note(AddGroupBy(by, EllesmereUI.L("Category"), "split", p.bagSplitGroupsByCategory == true,
+            function() return ns.SplitGroupChoice(group) end, function(v) ns.SetSplitGroup(group, v) end), EllesmereUI.L("Category"))
     end
     -- a group drawn as one list has no place for a category's own choice
     local offTip
     if cat and group and (mode == "compact" or (grid and not ns.SplitGroup(group))) then
         offTip = mode == "compact" and EllesmereUI.L("The Compact display shows this category's group as one list.")
-            or EllesmereUI.L("Turn on Group by Category for this category's group first.")
+            or EllesmereUI.L("Turn on Group By Category for this category's group first.")
     end
     local above
     if cat then above = ns.NestByExpansion(nil, group) else above = p.bagNestByExpansion == true end
-    AddGroupBy(root, EllesmereUI.L("Group by Expansion"), "nest", above,
-        function() return ns.NestByExpansionChoice(key) end, function(v) ns.SetNestByExpansion(key, v) end, offTip)
+    Note(AddGroupBy(by, EllesmereUI.L("Expansion"), "nest", above,
+        function() return ns.NestByExpansionChoice(key) end, function(v) ns.SetNestByExpansion(key, v) end, offTip), EllesmereUI.L("Expansion"))
     -- gear slots: gear and custom categories, and groups with one
     local CM = _G.EUI_CategoryManager
     local function Fits(c) return c and (c.isUserCreated or ns.IsArmoryGearCategory(c)) end
@@ -1486,9 +1524,11 @@ local function AddGroupByOptions(root, key, group, cat)
         end
     end
     if fits then
-        AddGroupBy(root, EllesmereUI.L("Group by Gear Slot"), "slot", ns.GroupByGearSlot(cat, group, true),
-            function() return ns.GearSlotChoice(key) end, function(v) ns.SetGearSlot(key, v) end, offTip)
+        Note(AddGroupBy(by, EllesmereUI.L("Gear Slot"), "slot", ns.GroupByGearSlot(cat, group, true),
+            function() return ns.GearSlotChoice(key) end, function(v) ns.SetGearSlot(key, v) end, offTip), EllesmereUI.L("Gear Slot"))
     end
+    -- drawn as part of its group's list: nothing of its own to name
+    if offTip then by.text = EllesmereUI.L("Group By") end
 end
 
 -- the cog's entries: rename, change icon (not a group's), color, then the
@@ -1509,25 +1549,25 @@ local function FillMenu(root, row)
     end
     -- the all items view: a view, not a category, so only its own switches
     if key == "view:all" then
-        local p = BP()
-        local mode = p.bagDisplayMode
-        if mode ~= "list" and mode ~= "compact" then
-            Switch(root, EllesmereUI.L("Group by Category"), function() return p.bagSplitGroupsByCategory == true end,
-                function(v) p.bagSplitGroupsByCategory = v end,
-                EllesmereUI.L("Shows each category in a group as its own sub-section."))
-        end
-        Switch(root, EllesmereUI.L("Group by Expansion"), function() return p.bagNestByExpansion == true end,
-            function(v) p.bagNestByExpansion = v end, EllesmereUI.L("Groups each category's items by expansion."))
-        AddSlotGroupOptions(root)
+        AddAllItemsOptions(root)
         return
     end
     do
+        -- one order for every menu, a divider between: name and look (root),
+        -- how it shows, what it holds, then its group and Delete
+        local view, items, last = NewRec(), NewRec(), NewRec()
+        local function Finish()
+            root:Append(view)
+            root:Append(items)
+            root:Append(last)
+        end
         root:CreateButton(EllesmereUI.L("Rename"), function() StartRename(key, name) end)
         if group then
             AddColorEntries(root, key, row)
-            AddGroupByOptions(root, key, group)
+            AddGroupByOptions(view, key, group)
             local first = CM:GetGroupMembers(group)[1]
-            if first and ns.AddCategoryMenu then ns.AddCategoryMenu(root, first, true) end
+            if first and ns.AddCategoryMenu then ns.AddCategoryMenu(last, first, true, view, items) end
+            Finish()
             return
         end
         root:CreateButton(EllesmereUI.L("Change Icon"), function()
@@ -1548,17 +1588,36 @@ local function FillMenu(root, row)
         AddColorEntries(root, key, row)
         for i, c in ipairs(CM:GetCategories()) do
             if c._defaultName == key then
-                if c.isPinned then AddPinnedOptions(root) end
-                if c.isRecent then AddRecentOptions(root) end
-                if c.isSetGear and not c.isEquipSet then AddSetGearOptions(root) end
-                if c.isReagentBag then AddReagentOptions(root) end
+                if c.isPinned then AddPinnedOptions(view) end
+                if c.isRecent then AddRecentOptions(view) end
+                if c.isSetGear and not c.isEquipSet then AddSetGearOptions(view) end
+                if c.isReagentBag then AddReagentOptions(view) end
+                -- pinned and recent items never nest
+                if not (c.isPinned or c.isRecent) then
+                    AddGroupByOptions(view, key, c.groupName, c)
+                end
+                -- sort by: normal categories only
+                if ns.SetCategorySort and not (c.isPinned or c.isRecent or c.isVirtual) then
+                    local names = { name = EllesmereUI.L("Name"), quality = EllesmereUI.L("Quality"),
+                        ilvl = EllesmereUI.L("Item Level"), count = EllesmereUI.L("Stack Size") }
+                    local sub = view:CreateButton(EllesmereUI.L("Sort By") .. Dim(names[ns.CategorySort(key)] or EllesmereUI.L("Default")))
+                    sub.openKey = "sort"
+                    local function Is(mode) return ns.CategorySort(key) == mode end
+                    local function Set(mode) ns.SetCategorySort(key, mode) end
+                    sub:CreateRadio(Tint("default", EllesmereUI.L("Default")), function() return ns.CategorySort(key) == nil end,
+                        function() Set(nil) end)
+                    sub:CreateRadio(Tint("name", names.name), Is, Set, "name")
+                    sub:CreateRadio(Tint("quality", names.quality), Is, Set, "quality")
+                    sub:CreateRadio(Tint("ilvl", names.ilvl), Is, Set, "ilvl")
+                    sub:CreateRadio(Tint("count", names.count), Is, Set, "count")
+                end
                 -- the opposite of what it does by default when empty
                 if ns.SetCategoryEmptyRule and not (c.isPinned or c.isRecent) then
                     local hides = ns.HidesWhenEmpty(c)
                     local want = hides and "show" or "hide"
                     local function On() return ns.CategoryEmptyRule(key) == want end
                     -- the setter refreshes the bags itself
-                    local e = root:CreateCheckbox(hides and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"),
+                    local e = view:CreateCheckbox(hides and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"),
                         On, function() ns.SetCategoryEmptyRule(key, not On() and want or nil) end)
                     e.tip = hides and EllesmereUI.L("Keeps this category in the sidebar while it holds nothing.")
                         or EllesmereUI.L("Takes this category out of the sidebar while it holds nothing.")
@@ -1566,42 +1625,23 @@ local function FillMenu(root, row)
                 -- off on this character only (its own list): show a category on some characters
                 if CM:CanDisableCategory(c) then
                     local function Hidden() return CM:IsHiddenOnCharacter(key) end
-                    local h = root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
+                    local h = view:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
                         CM:SetHiddenOnCharacter(key, not Hidden())
                         Refresh()
                     end)
                     h.tip = EllesmereUI.L("Turns this category off on this character only. Your other characters keep it.")
                 end
-                -- sort by: normal categories only
-                if ns.SetCategorySort and not (c.isPinned or c.isRecent or c.isVirtual) then
-                    local sub = root:CreateButton(EllesmereUI.L("Sort By"))
-                    local function Is(mode) return ns.CategorySort(key) == mode end
-                    local function Set(mode) ns.SetCategorySort(key, mode) end
-                    sub:CreateRadio(Tint("default", EllesmereUI.L("Default")), function() return ns.CategorySort(key) == nil end,
-                        function() Set(nil) end)
-                    sub:CreateRadio(Tint("name", EllesmereUI.L("Name")), Is, Set, "name")
-                    sub:CreateRadio(Tint("quality", EllesmereUI.L("Quality")), Is, Set, "quality")
-                    sub:CreateRadio(Tint("ilvl", EllesmereUI.L("Item Level")), Is, Set, "ilvl")
-                    sub:CreateRadio(Tint("count", EllesmereUI.L("Stack Size")), Is, Set, "count")
-                end
-                -- pinned and recent items never nest
-                if not (c.isPinned or c.isRecent) then
-                    AddGroupByOptions(root, key, c.groupName, c)
-                end
-                -- item lists and rules: their own block
-                root:CreateDivider()
                 -- item lists: categories items can be filed in (not the catch-all's blacklist)
                 if CM:CanAssignToCategory(i) then
-                    AddList(root, key, true)
-                    if not c.isCatchAll then AddList(root, key, false) end
-                    -- the lists end their block
-                    root:CreateDivider()
+                    AddList(items, key, true)
+                    if not c.isCatchAll then AddList(items, key, false) end
                 end
-                if key:match("^Custom_%d+$") then AddRules(root, key) end
-                if ns.AddCategoryMenu then ns.AddCategoryMenu(root, i, false) end
+                if key:match("^Custom_%d+$") then AddRules(items, key) end
+                if ns.AddCategoryMenu then ns.AddCategoryMenu(last, i, false, view, items) end
                 break
             end
         end
+        Finish()
     end
 end
 

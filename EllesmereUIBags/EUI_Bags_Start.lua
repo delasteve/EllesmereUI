@@ -244,6 +244,7 @@ local function StartAddon()
         if button == "LeftButton" then PlaceExternalCursorItem() end
     end)
     EUI_Bags:SetScript("OnReceiveDrag", PlaceExternalCursorItem)
+    ns.PlaceExternalCursorItem = PlaceExternalCursorItem  -- a folding header's label (Grid)
 
     -- Drop target: while an item from outside the bags is on the cursor, a
     -- catch layer over the item area's empty space takes the same drop and the

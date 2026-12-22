@@ -778,6 +778,51 @@ local function HoldBuckets(buckets, sectionKey)
     holdSection[buckets] = sectionKey
 end
 
+-- A folded All Items section shows its header alone (ns.SectionCollapsed,
+-- shared with the List display). Its header's label folds and unfolds it.
+-- COLLAPSE_ARROW: after a folded header's text, so folding does not move its name
+local COLLAPSE_ARROW = " |TInterface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-right.png:10:10|t"
+-- An item on the cursor is not a fold: in the bags, one from outside goes
+-- where a drop on the window puts it (the label covers the drop layer)
+local function CollapseDrop(self)
+    if GetCursorInfo() ~= "item" then return false end
+    if self:GetParent()._win == EUI_Bags and ns.PlaceExternalCursorItem then ns.PlaceExternalCursorItem() end
+    return true
+end
+local function CollapseOnClick(self)
+    if CollapseDrop(self) then return end
+    ns.SetSectionCollapsed(self._key, not ns.SectionCollapsed(self._key))
+    for _, w in ipairs(ns.Windows or { EUI_Bags }) do
+        if w:IsVisible() and w.RefreshInventory then w:RefreshInventory() end
+    end
+end
+local function CollapseOnEnter(self)
+    self:GetParent()._label:SetAlpha(0.8)
+    EUI.ShowWidgetTooltip(self, ns.SectionCollapsed(self._key)
+        and EllesmereUI.L("Click to expand.")
+        or EllesmereUI.L("Click to collapse."))
+end
+local function CollapseOnLeave(self)
+    self:GetParent()._label:SetAlpha(1)
+    EUI.HideWidgetTooltip()
+end
+local function ShowCollapseButton(hdr, key, collapsed)
+    local b = hdr._collapseBtn
+    if not b then
+        b = CreateFrame("Button", nil, hdr)
+        b:SetPoint("TOPLEFT", hdr._label, "TOPLEFT", 0, 2)
+        b:SetPoint("BOTTOMRIGHT", hdr._label, "BOTTOMRIGHT", 0, -2)
+        b:SetScript("OnClick", CollapseOnClick)
+        b:SetScript("OnReceiveDrag", CollapseDrop)
+        b:SetScript("OnEnter", CollapseOnEnter)
+        b:SetScript("OnLeave", CollapseOnLeave)
+        hdr._collapseBtn = b
+    end
+    b._key = key
+    b:Show()
+    if collapsed then hdr._label:SetText((hdr._label:GetText() or "") .. COLLAPSE_ARROW) end
+end
+
 -- A held block of n items keeps its cells: padFn(n, count) pads the rest; returns the cells
 local function HoldPads(padFn, key, n)
     local cells = ns.Hold.Cells(W.key, key, n)
@@ -819,6 +864,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         if hdr._hintText then ns.SetHeaderHint(hdr, nil) end
         if hdr._hideBtn then hdr._hideBtn:Hide() end
         if hdr._clearBtn then hdr._clearBtn:Hide() end
+        if hdr._collapseBtn then
+            hdr._collapseBtn:Hide()
+        end
         hdr._line:ClearAllPoints()
         hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
         hdr._line:SetPoint("RIGHT", hdr, "RIGHT", -SPACING, 0)
@@ -1471,6 +1519,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
             hdr:SetWidth(gridW)
             hdr._label:SetText(tinted .. " (" .. itemCount .. ")")
+            -- Foldable: a category not in a group, or a group (its members fold with it)
+            local collapseKey = tintCat and not showPinAdd and not alwaysShow
+                and (tintCat.groupName == sectionName and "group:" .. sectionName or tintCat._defaultName) or nil
+            local collapsed = collapseKey and ns.SectionCollapsed(collapseKey)
+            if collapseKey then ShowCollapseButton(hdr, collapseKey, collapsed) end
             -- Pinned / Recent: their hint shows while the label is hovered
             if showPinAdd then
                 ns.SetHeaderHint(hdr, EllesmereUI.L("Middle Click to Add or Remove"))
@@ -1499,6 +1552,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
             hdr:Show()
             curY = curY - 22
+            if collapsed then curY = curY - 4; return end
 
             if useSlotNest then
                 local buckets = BuildSlotBuckets(sectionItems)
@@ -1663,8 +1717,12 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             hdr:SetWidth(gridW)
             hdr._label:SetText(ns.TintText(EUI_CategoryManager:GroupDisplayName(group), "group:" .. group)
                 .. " (" .. #merged .. ")")
+            -- folded: the header alone, as RenderSection's
+            local folded = ns.SectionCollapsed("group:" .. group)
+            ShowCollapseButton(hdr, "group:" .. group, folded)
             hdr:Show()
             curY = curY - 22
+            if folded then curY = curY - 4; return true end
 
             if not anyNest then
                 local buckets = {}
@@ -1829,7 +1887,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                             for _, mi in ipairs(members) do
                                 local mc = cats[mi]
                                 if mc and mc.isSetGear and not mc.isEquipSet then
-                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then RenderSetSections(nest) end
+                                    -- its set sections fold with the group
+                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc)
+                                       and not ns.SectionCollapsed("group:" .. cat.groupName) then
+                                        RenderSetSections(nest)
+                                    end
                                     break
                                 end
                             end
@@ -1859,7 +1921,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local isUserCreated = cat.isUserCreated
                     local nest = ns.NestByExpansion(cat._defaultName)
                     RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, nest, cat.isReagentBag)
-                    if cat.isSetGear then RenderSetSections(nest) end
+                    if cat.isSetGear and not ns.SectionCollapsed(cat._defaultName) then RenderSetSections(nest) end
                 end
             end
         end

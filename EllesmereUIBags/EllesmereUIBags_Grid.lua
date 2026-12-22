@@ -790,7 +790,8 @@ local function HoldBuckets(buckets, sectionKey)
 end
 
 -- A folded All Items section shows its header alone (ns.SectionCollapsed,
--- shared with the List display). Its header's label folds and unfolds it.
+-- shared with the List display). Its header's label folds and unfolds it;
+-- Shift does every category of its group (keys), never the whole window.
 -- COLLAPSE_ARROW: after a folded header's text, so folding does not move its name
 local COLLAPSE_ARROW = " |TInterface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-right.png:10:10|t"
 -- An item on the cursor is not a fold: in the bags, one from outside goes
@@ -802,7 +803,12 @@ local function CollapseDrop(self)
 end
 local function CollapseOnClick(self)
     if CollapseDrop(self) then return end
-    ns.SetSectionCollapsed(self._key, not ns.SectionCollapsed(self._key))
+    local v = not ns.SectionCollapsed(self._key)
+    if self._keys and IsShiftKeyDown() then
+        for k in pairs(self._keys) do ns.SetSectionCollapsed(k, v) end
+    else
+        ns.SetSectionCollapsed(self._key, v)
+    end
     for _, w in ipairs(ns.Windows or { EUI_Bags }) do
         if w:IsVisible() and w.RefreshInventory then w:RefreshInventory() end
     end
@@ -812,15 +818,19 @@ local function CollapseOnClick(self)
 end
 local function CollapseOnEnter(self)
     self:GetParent()._label:SetAlpha(0.8)
-    EUI.ShowWidgetTooltip(self, ns.SectionCollapsed(self._key)
-        and EllesmereUI.L("Click to expand.")
-        or EllesmereUI.L("Click to collapse."))
+    local folded = ns.SectionCollapsed(self._key)
+    local tip = folded and EllesmereUI.L("Click to expand.") or EllesmereUI.L("Click to collapse.")
+    if self._keys then
+        tip = folded and EllesmereUI.L("Click to expand. Shift-click to expand every category in this group.")
+            or EllesmereUI.L("Click to collapse. Shift-click to collapse every category in this group.")
+    end
+    EUI.ShowWidgetTooltip(self, tip)
 end
 local function CollapseOnLeave(self)
     self:GetParent()._label:SetAlpha(1)
     EUI.HideWidgetTooltip()
 end
-local function ShowCollapseButton(hdr, key, collapsed)
+local function ShowCollapseButton(hdr, key, collapsed, keys)
     local b = hdr._collapseBtn
     if not b then
         b = CreateFrame("Button", nil, hdr)
@@ -832,7 +842,8 @@ local function ShowCollapseButton(hdr, key, collapsed)
         b:SetScript("OnLeave", CollapseOnLeave)
         hdr._collapseBtn = b
     end
-    b._key = key
+    b._key, b._keys = key, keys
+    if keys then keys[key] = true end
     b:Show()
     if collapsed then hdr._label:SetText((hdr._label:GetText() or "") .. COLLAPSE_ARROW) end
 end
@@ -884,6 +895,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         hdr._line:ClearAllPoints()
         hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
         hdr._line:SetPoint("RIGHT", hdr, "RIGHT", -SPACING, 0)
+        hdr._line:Show()  -- a split group's category hides its own
         SetBagFont(hdr._label, catTitleSize)
         SetBagFont(hdr._hint, catTitleSize - 1)
     end
@@ -1008,38 +1020,44 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             if not plusOn then
                 local kept = {}
                 for _, b in ipairs(buckets) do
-                    if (holdOn and holdCells[b] or #b.items) > 0 then kept[#kept + 1] = b end
+                    if b.folded or (holdOn and holdCells[b] or #b.items) > 0 then kept[#kept + 1] = b end
                 end
                 buckets = kept
             end
 
             -- Prepare the headers first so their text widths can reserve enough
             -- horizontal space before the buckets are packed into rows.
+            -- flat: a category's own items, under its title alone; folded: no items
             for index, bucket in ipairs(buckets) do
-                subHeaderIdx = subHeaderIdx + 1
-                local header = GetOrCreateExpSubHeader(subHeaderIdx)
-                header:SetParent(child)
-                local text = bucket.label .. " (" .. #bucket.items .. ")"
-                header._label:SetText(text)
-                SetBagFont(header._label, math.max(8, catTitleSize - 2))
+                if bucket.folded then
+                    bucket._compactRows, bucket._compactWidth = 0, 0
+                else
+                    local cells = holdOn and holdCells[bucket] or #bucket.items
+                    bucket._assignKey = plusOn and (bucket.assignKey or (index == 1 and assignCatKey)) or nil
+                    local itemCount = cells + (bucket._assignKey and 1 or 0)
+                    local span = math.min(columns, itemCount)
+                    local bucketWidth = span * stride - SPACING
+                    bucket._compactItemCount = itemCount
+                    bucket._compactSpan = span
+                    bucket._compactRows = math.ceil(itemCount / span)
+                    bucket._compactWidth = bucketWidth
+                    bucket._compactLabelW = 0
 
-                local cells = holdOn and holdCells[bucket] or #bucket.items
-                bucket._assignKey = plusOn and (bucket.assignKey or (index == 1 and assignCatKey)) or nil
-                local itemCount = cells + (bucket._assignKey and 1 or 0)
-                local span = math.min(columns, itemCount)
-                local bucketWidth = span * stride - SPACING
-                bucket._compactHeader = header
-                bucket._compactItemCount = itemCount
-                bucket._compactSpan = span
-                bucket._compactRows = math.ceil(itemCount / span)
-                bucket._compactWidth = bucketWidth
-                bucket._compactLabelW = 0
-
-                if itemCount <= columns then
-                    local textW = header._label:GetStringWidth() or 0
-                    if gapKey then textW = ns.Hold.LabelW(text, textW, math.max(8, catTitleSize - 2)) end
-                    categoryGap = math.max(categoryGap, textW + 6 - bucketWidth)
-                    bucket._compactLabelW = textW
+                    if not bucket.flat then
+                        subHeaderIdx = subHeaderIdx + 1
+                        local header = GetOrCreateExpSubHeader(subHeaderIdx)
+                        header:SetParent(child)
+                        local text = bucket.label .. " (" .. #bucket.items .. ")"
+                        header._label:SetText(text)
+                        SetBagFont(header._label, math.max(8, catTitleSize - 2))
+                        bucket._compactHeader = header
+                        if itemCount <= columns then
+                            local textW = header._label:GetStringWidth() or 0
+                            if gapKey then textW = ns.Hold.LabelW(text, textW, math.max(8, catTitleSize - 2)) end
+                            categoryGap = math.max(categoryGap, textW + 6 - bucketWidth)
+                            bucket._compactLabelW = textW
+                        end
+                    end
                 end
             end
             -- held: the gap the hold started with
@@ -1047,31 +1065,36 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
 
             -- Units: a bucket alone, or a split group's category (its first bucket's
             -- unit: size, title header). A category that fits on one row keeps its
-            -- buckets together under its title; one that does not gets a full-width
-            -- title over its own rows
-            local units, banded = {}, false
+            -- buckets together under its title and shares the row with others; one
+            -- that does not gets the title over its own rows
+            local units = {}
+            local unitGap = math.max(categoryGap, SPACING * 5, 18)
             local i = 1
             while i <= #buckets do
                 local spec = buckets[i].unit
                 local unit = { first = i, last = math.min(#buckets, i + (spec and spec.size or 1) - 1),
                     title = spec and spec.title }
-                local width, multi = 0, false
-                for k = unit.first, unit.last do
-                    local b = buckets[k]
-                    if b._compactRows > 1 then multi = true end
-                    width = width + (k > unit.first and categoryGap or 0) + b._compactWidth
-                end
                 if unit.title then
-                    width = math.max(width, (unit.title._label:GetStringWidth() or 0) + 30)
+                    local width, multi = 0, false
+                    for k = unit.first, unit.last do
+                        local b = buckets[k]
+                        if b._compactRows > 1 then multi = true end
+                        width = width + (k > unit.first and categoryGap or 0) + b._compactWidth
+                    end
+                    -- the last label can be wider than its cells
+                    local last = buckets[unit.last]
+                    if last._compactLabelW then
+                        width = math.max(width, width - last._compactWidth + last._compactLabelW)
+                    end
+                    local label = unit.title._label
+                    local titleW = label:GetStringWidth() or 0
+                    if gapKey then titleW = ns.Hold.LabelW(label:GetText(), titleW, math.max(8, catTitleSize - 1)) end
+                    unit.width = math.max(width, titleW)
+                    unit.boxed = not multi and unit.width <= usableWidth + epsilon
                 end
-                unit.width = width
-                unit.fits = not multi and width <= usableWidth + epsilon
-                unit.boxed = unit.fits and (unit.title ~= nil or unit.last > unit.first)
-                if unit.boxed and unit.title then banded = true end
                 units[#units + 1] = unit
                 i = unit.last + 1
             end
-            local band = banded and titleGap or 0
 
             -- the row's filler pads from padFrom (the right edge of its last cells)
             local function RenderPadsAt(itemTop, padFrom)
@@ -1090,15 +1113,16 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
             end
 
-            -- a bucket's label at top, its items under it
-            local function PlaceBucket(bucket, x, top)
+            -- a bucket's label at top (a flat one has none), its items at itemTop
+            local function PlaceBucket(bucket, x, top, itemTop)
                 local span = bucket._compactSpan
-                local itemTop = top - headerGap
-                local header = bucket._compactHeader
-                header:ClearAllPoints()
-                header:SetPoint("TOPLEFT", child, "TOPLEFT", startX + x, top)
-                header:SetWidth(math.max(1, bucket._compactWidth))
-                header:Show()
+                local header = not bucket.flat and bucket._compactHeader
+                if header then
+                    header:ClearAllPoints()
+                    header:SetPoint("TOPLEFT", child, "TOPLEFT", startX + x, top)
+                    header:SetWidth(math.max(1, bucket._compactWidth))
+                    header:Show()
+                end
 
                 for itemIndex, data in ipairs(bucket.items) do
                     slotIdx = slotIdx + 1
@@ -1139,86 +1163,112 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             local rowTop = curY
-            -- usedWidth: the row's room so far (a title wider than its cells
-            -- included); padFrom: where its last cells end, the pads' start
-            local usedWidth, padFrom = 0, 0
-            local rowItemRows = 0
+            local usedWidth = 0   -- the row's cells so far
 
-            -- pads the row and moves under it (rowBand: its title band)
-            local function EndRow(rowBand)
+            -- pads the row and moves under it
+            local function EndRow()
                 if usedWidth > 0 then
-                    RenderPadsAt(rowTop - rowBand - headerGap, padFrom)
-                    rowTop = rowTop - rowBand - headerGap - rowItemRows * stride
+                    RenderPadsAt(rowTop - headerGap, usedWidth)
+                    rowTop = rowTop - headerGap - stride
                 end
-                usedWidth, padFrom, rowItemRows = 0, 0, 0
+                usedWidth = 0
             end
 
             -- Multi-row buckets always begin on a fresh row. Smaller buckets
             -- share a row for as long as the next one still fits.
-            local function PackBucket(bucket, rowBand)
-                local bucketWidth = bucket._compactWidth
+            local function PackBucket(bucket)
                 local itemRows = bucket._compactRows
                 local startOffset = usedWidth > 0 and usedWidth + categoryGap or 0
                 -- it fits when its cells and its label do (a label wider than
                 -- its cells would run past the window's edge)
-                local needW = math.max(bucketWidth, bucket._compactLabelW)
+                local needW = math.max(bucket._compactWidth, bucket._compactLabelW)
                 if usedWidth > 0
                     and (startOffset + needW > usableWidth + epsilon or itemRows > 1) then
-                    EndRow(rowBand)
+                    EndRow()
                     startOffset = 0
                 end
-                PlaceBucket(bucket, startOffset, rowTop - rowBand)
-                usedWidth = startOffset + bucketWidth
-                padFrom = startOffset + bucket._compactWidth
-                rowItemRows = math.max(rowItemRows, itemRows)
+                local gap = bucket.flat and 0 or headerGap
+                PlaceBucket(bucket, startOffset, rowTop, rowTop - gap)
+                usedWidth = startOffset + bucket._compactWidth
                 if itemRows > 1 then
                     local remainder = bucket._compactItemCount % columns
                     if remainder > 0 then
-                        local lastRowWidth = remainder * stride - SPACING
-                        RenderPadsAt(rowTop - rowBand - headerGap - (itemRows - 1) * stride,
-                            lastRowWidth)
+                        RenderPadsAt(rowTop - gap - (itemRows - 1) * stride, remainder * stride - SPACING)
                     end
-                    rowTop = rowTop - rowBand - headerGap - itemRows * stride
-                    usedWidth, padFrom, rowItemRows = 0, 0, 0
+                    rowTop = rowTop - gap - itemRows * stride
+                    usedWidth = 0
                 end
             end
 
-            for _, unit in ipairs(units) do
-                if unit.boxed then
-                    local startOffset = usedWidth > 0 and usedWidth + categoryGap or 0
-                    if usedWidth > 0 and startOffset + unit.width > usableWidth + epsilon then
-                        EndRow(band)
-                        startOffset = 0
+            local function PlaceTitle(unit, x, width)
+                local title = unit.title
+                title:ClearAllPoints()
+                title:SetPoint("TOPLEFT", child, "TOPLEFT", startX + x, rowTop)
+                title:SetWidth(width)
+                title:Show()
+            end
+
+            -- Categories sharing a row, drawn once the row is full: their titles,
+            -- labels and items each line up (no label line when none has labels)
+            local row, rowW = {}, 0
+            local function EndUnitRow()
+                if #row == 0 then return end
+                local labels, items = false, false
+                for _, unit in ipairs(row) do
+                    local b = buckets[unit.first]
+                    if not b.folded then
+                        items = true
+                        if not b.flat then labels = true end
                     end
-                    if unit.title then
-                        unit.title:ClearAllPoints()
-                        unit.title:SetPoint("TOPLEFT", child, "TOPLEFT", startX + startOffset, rowTop)
-                        unit.title:SetWidth(unit.width + SPACING)
-                        unit.title:Show()
+                end
+                local top = rowTop - titleGap
+                local itemTop = top - (labels and headerGap or 0)
+                local padFrom = 0
+                for _, unit in ipairs(row) do
+                    PlaceTitle(unit, unit.x, unit.width + SPACING)
+                    padFrom = unit.x + unit.width
+                    if not buckets[unit.first].folded then
+                        local x = unit.x
+                        for k = unit.first, unit.last do
+                            PlaceBucket(buckets[k], x, top, itemTop)
+                            padFrom = x + buckets[k]._compactWidth
+                            x = padFrom + categoryGap
+                        end
                     end
-                    local x = startOffset
-                    for k = unit.first, unit.last do
-                        local b = buckets[k]
-                        PlaceBucket(b, x, rowTop - band)
-                        padFrom = x + b._compactWidth
-                        x = x + b._compactWidth + categoryGap
-                    end
-                    usedWidth = startOffset + unit.width
-                    rowItemRows = math.max(rowItemRows, 1)
-                elseif unit.title then
-                    EndRow(band)
-                    unit.title:ClearAllPoints()
-                    unit.title:SetPoint("TOPLEFT", child, "TOPLEFT", startX, rowTop)
-                    unit.title:SetWidth(gridW)
-                    unit.title:Show()
-                    rowTop = rowTop - titleGap
-                    for k = unit.first, unit.last do PackBucket(buckets[k], 0) end
-                    EndRow(0)
+                end
+                if items then
+                    RenderPadsAt(itemTop, padFrom)
+                    rowTop = itemTop - stride
                 else
-                    PackBucket(buckets[unit.first], band)
+                    rowTop = top
+                end
+                row, rowW = {}, 0
+            end
+
+            for _, unit in ipairs(units) do
+                if not unit.title then
+                    PackBucket(buckets[unit.first])
+                elseif unit.boxed then
+                    local x = rowW > 0 and rowW + unitGap or 0
+                    if x + unit.width > usableWidth + epsilon then
+                        EndUnitRow()
+                        x = 0
+                    end
+                    unit.x = x
+                    row[#row + 1] = unit
+                    rowW = x + unit.width
+                else
+                    EndUnitRow()
+                    PlaceTitle(unit, 0, gridW)
+                    rowTop = rowTop - titleGap
+                    if not buckets[unit.first].folded then
+                        for k = unit.first, unit.last do PackBucket(buckets[k]) end
+                        EndRow()
+                    end
                 end
             end
-            EndRow(band)
+            EndUnitRow()
+            EndRow()
 
             curY = rowTop - 6
             return subHeaderIdx
@@ -1690,9 +1740,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
         end
 
-        -- Split Groups by Category: the group's header, then its categories as
-        -- sub-sections. When one of them nests (slots, expansions), each gets a
-        -- header line and its own sub-sections. owner: each item's member.
+        -- Split Groups by Category: the group's header, then each category under
+        -- its own small foldable header, with its sub-sections when it nests
+        -- (slots, expansions). owner: each item's member.
         -- Returns false to draw the group merged (nothing shows, or held so)
         local function RenderSplitGroup(group, members, merged, owner, nest)
             local byMember = {}
@@ -1702,7 +1752,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 if not list then list = {}; byMember[mi] = list end
                 list[#list + 1] = data
             end
-            local shown, anyNest, visible = {}, false, false
+            local shown, visible = {}, false
             for _, mi in ipairs(members) do
                 local mc = cats[mi]
                 if mc and not EUI_CategoryManager:IsCategoryOff(mc, dc) then
@@ -1714,7 +1764,6 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     }
                     -- an empty one shows only for its placed "+" (one it keeps when empty)
                     m.show = #items > 0 or (m.assign ~= nil and not ns.DropsWhenEmpty(mc))
-                    if m.how ~= "flat" then anyNest = true end
                     if m.show then visible = true end
                     shown[#shown + 1] = m
                 end
@@ -1739,24 +1788,29 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             ShowCollapseButton(hdr, "group:" .. group, folded)
             hdr:Show()
             curY = curY - 22
-            if folded then curY = curY - 4; return true end
-
-            if not anyNest then
-                local buckets = {}
-                for _, m in ipairs(shown) do
-                    if m.show then
-                        buckets[#buckets + 1] = { sortKey = m.cat._defaultName, items = m.items,
-                            label = ns.TintText(m.cat.name, m.cat._defaultName),
-                            assignKey = m.assign, reagent = m.cat.isReagentBag }
-                    end
-                end
-                if holdOn then HoldBuckets(buckets, holdKey) end
-                expSubIdx = RenderBuckets(buckets, expSubIdx)
+            if folded then
+                curY = curY - 4
                 return true
             end
 
+            local groupKeys = {}  -- its categories (Shift-click)
+            -- a category's header: smaller than its group's and without the line.
+            -- Returns it and whether the category is folded
+            local function CategoryTitle(m)
+                headerIdx = headerIdx + 1
+                local t = GetOrCreateCatHeader(headerIdx)
+                local key = m.cat._defaultName
+                t:SetParent(child)
+                t._line:Hide()
+                t._label:SetText(ns.TintText(m.cat.name, key) .. " (" .. #m.items .. ")")
+                SetBagFont(t._label, math.max(8, catTitleSize - 1))
+                local shut = ns.SectionCollapsed(key)
+                ShowCollapseButton(t, key, shut, groupKeys)
+                return t, shut
+            end
+
             -- Compact Sub-Sections: one packing, each category a unit that keeps
-            -- its sub-sections together under its title
+            -- its sub-sections together under its header
             if RenderCompactBuckets then
                 local all = {}
                 for _, m in ipairs(shown) do
@@ -1765,7 +1819,6 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local how = m.show and m.how
                     if key then how = ns.Hold.Mode(W.key, key, how, n) end
                     if how == "slot" and not armorySlotGrouping then how = "flat" end
-                    local name = ns.TintText(m.cat.name, m.cat._defaultName)
                     local arr
                     if how and how ~= "flat" then
                         arr = how == "slot" and BuildSlotBuckets(m.items) or BuildExpansionBuckets(m.items)
@@ -1773,23 +1826,18 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                         if #arr == 0 then how = "flat" end
                     end
                     if how == "flat" then
-                        arr = { { sortKey = 0, label = name, items = m.items } }
+                        arr = { { sortKey = 0, flat = true, items = m.items } }
                         if key then HoldBuckets(arr, key) end
                         if (holdOn and holdCells[arr[1]] or n) == 0 and not m.assign then how = nil end
                     end
                     if how then
+                        local t, shut = CategoryTitle(m)
+                        if shut then arr = { { folded = true, items = {} } } end
                         for _, b in ipairs(arr) do
                             b.unit, b.assignKey, b.reagent = nil, nil, m.cat.isReagentBag
                         end
-                        arr[1].assignKey = m.assign
-                        if how ~= "flat" then
-                            headerIdx = headerIdx + 1
-                            local t = GetOrCreateCatHeader(headerIdx)
-                            t:SetParent(child)
-                            t._label:SetText(name .. " (" .. n .. ")")
-                            SetBagFont(t._label, math.max(8, catTitleSize - 1))
-                            arr[1].unit = { size = #arr, title = t }
-                        end
+                        arr[1].unit = { size = #arr, title = t }
+                        if not shut then arr[1].assignKey = m.assign end
                         for _, b in ipairs(arr) do all[#all + 1] = b end
                     end
                 end
@@ -1811,17 +1859,15 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     if #buckets == 0 then how = "flat" end
                 end
                 if how then
-                    headerIdx = headerIdx + 1
-                    local sh = GetOrCreateCatHeader(headerIdx)
-                    sh:SetParent(child)
-                    sh:ClearAllPoints()
-                    sh:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-                    sh:SetWidth(gridW)
-                    sh._label:SetText(ns.TintText(m.cat.name, m.cat._defaultName) .. " (" .. n .. ")")
-                    SetBagFont(sh._label, math.max(8, catTitleSize - 1))
-                    sh:Show()
+                    local t, shut = CategoryTitle(m)
+                    t:ClearAllPoints()
+                    t:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
+                    t:SetWidth(gridW)
+                    t:Show()
                     curY = curY - 20
-                    if how == "flat" then
+                    if shut then
+                        curY = curY - 4
+                    elseif how == "flat" then
                         local cells = key and ns.Hold.Cells(W.key, key, n) or n
                         RenderItemBlock(m.items, m.cat.isReagentBag, cells)
                         if m.assign then PlaceAssignAfter(cells, m.assign) end

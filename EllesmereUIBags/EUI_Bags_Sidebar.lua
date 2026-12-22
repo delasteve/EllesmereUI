@@ -1465,15 +1465,50 @@ function ns.SetCategorySort(key, mode)
     ns.RepaintShared()
 end
 
--- whether a section of All Bags nests by expansion: its own choice, saved by
--- its key (bagNestByExpansionOverride; a group's key is "group:" .. its name),
--- else All Bags' Nest by Expansion. a grouped category takes its group's
+-- Group by Expansion for a section of All Bags: the category's own choice
+-- (bagNestByExpansionOverride, by key), else its group's ("group:" .. its
+-- name), else All Bags'. key nil: a group drawn as one list
 function ns.NestByExpansion(key, group)
     local p = BP()
     local o = p.bagNestByExpansionOverride
-    local v = o and o[group and "group:" .. group or key]
+    local v = o and key and o[key]
+    if v == nil and o and group then v = o["group:" .. group] end
     if v == nil then return p.bagNestByExpansion == true end
     return v
+end
+
+-- Group by Gear Slot, the same way (bagGearSlotOverride). All Bags' own
+-- reaches only the gear categories, and groups of nothing else. inherited:
+-- leave out the category's own choice (or, with cat nil, the group's). An
+-- equipment set follows Item Set Gear (setAnchor)
+function ns.GroupByGearSlot(cat, group, inherited)
+    if cat and cat.setAnchor then
+        cat = cat.setAnchor
+        group = group or cat.groupName
+    end
+    local o = BP().bagGearSlotOverride
+    if o then
+        local v
+        if cat and not inherited then v = o[cat._defaultName] end
+        if v == nil and group and (cat or not inherited) then v = o["group:" .. group] end
+        if v ~= nil then return v end
+    end
+    if not ns.ArmorySlotGroupingEnabled() then return false end
+    if cat then return ns.IsArmoryGearCategory(cat) end
+    return ns.IsGearOnlyGroup(group)
+end
+
+function ns.GearSlotChoice(key)
+    local o = BP().bagGearSlotOverride
+    return o and o[key]
+end
+
+function ns.SetGearSlot(key, v)
+    local p = BP()
+    if type(p.bagGearSlotOverride) ~= "table" then p.bagGearSlotOverride = {} end
+    p.bagGearSlotOverride[key] = v
+    if next(p.bagGearSlotOverride) == nil then p.bagGearSlotOverride = nil end
+    ns.RepaintShared()
 end
 
 -- a key's own choice: true, false, or nil for Default
@@ -1491,7 +1526,7 @@ function ns.SetNestByExpansion(key, v)
 end
 
 -- whether All Bags shows a group's categories as sub-sections: its own choice,
--- saved by its name (bagSplitGroupOverride), else Split Groups by Category
+-- saved by its name (bagSplitGroupOverride), else Group by Category
 function ns.SplitGroup(group)
     local p = BP()
     local o = p.bagSplitGroupOverride

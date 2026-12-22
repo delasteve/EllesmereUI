@@ -69,8 +69,7 @@ local junkOn = false
 local badgeStyle, badgeSize
 -- Compact display state, read once per RenderGridView pass
 local compactOn = false
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
-local BuildSlotBuckets = ns.BuildSlotBuckets
+local BuildSubSections = ns.BuildSubSections
 -- Collect a physical bag section in container/slot order for live and saved views.
 -- The sort and the filter pass are file-level, so a call builds only its list.
 local function BySlot(a, b)
@@ -167,9 +166,6 @@ local function SlotSections(win, items, empties, isMulti)
     return list
 end
 
-local ArmorySlotGroupingEnabled = ns.ArmorySlotGroupingEnabled
-local IsArmoryGearCategory = ns.IsArmoryGearCategory
-local IsGearOnlyGroup = ns.IsGearOnlyGroup
 local function GetOrCreateCatHeader(i) return ns.GetOrCreateCatHeader(i, W) end
 local function GetOrCreateExpSubHeader(i) return ns.GetOrCreateExpSubHeader(i, W) end
 local ShowRecentClearButton = ns.ShowRecentClearButton
@@ -1004,7 +1000,15 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     -- group's categories) side by side. Reuses the existing slot, sub-header,
     -- empty-pad, and assignment pools; only the coordinates differ from the
     -- full-row path. A bucket's own assignKey and reagent win over the args.
-    local armorySlotGrouping = ArmorySlotGroupingEnabled()
+    -- expansion names are a little lighter than the slot names under them
+    local function ExpText(name) return "|cffa6a6a6" .. name .. "|r" end
+    local function BucketText(bucket) return bucket.isExp and ExpText(bucket.label) or bucket.label end
+    -- a "both" bucket's expansion line: its name and its buckets' item count
+    local function BandText(buckets, k, last)
+        local b, n = buckets[k].band, 0
+        while k <= last and buckets[k].band == b do n = n + #buckets[k].items; k = k + 1 end
+        return ExpText(b) .. " (" .. n .. ")"
+    end
     local RenderCompactBuckets
     if not compactOn and BP().bagCompactArmorySlotGroups then
         RenderCompactBuckets = function(buckets, subHeaderIdx, assignCatKey, reagentSection)
@@ -1047,7 +1051,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                         subHeaderIdx = subHeaderIdx + 1
                         local header = GetOrCreateExpSubHeader(subHeaderIdx)
                         header:SetParent(child)
-                        local text = bucket.label .. " (" .. #bucket.items .. ")"
+                        local text = BucketText(bucket) .. " (" .. #bucket.items .. ")"
                         header._label:SetText(text)
                         SetBagFont(header._label, math.max(8, catTitleSize - 2))
                         bucket._compactHeader = header
@@ -1063,37 +1067,72 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             -- held: the gap the hold started with
             if gapKey then categoryGap = ns.Hold.PlanW(W.key, gapKey, categoryGap) end
 
-            -- Units: a bucket alone, or a split group's category (its first bucket's
-            -- unit: size, title header). A category that fits on one row keeps its
-            -- buckets together under its title and shares the row with others; one
-            -- that does not gets the title over its own rows
+            -- Units: a split group's category (its first bucket's unit: size, title
+            -- header) or an expansion of it. One that fits on a row keeps its
+            -- buckets together and shares the row; a category that does not gets
+            -- its title over its expansions, each a unit, or over its own rows
             local units = {}
             local unitGap = math.max(categoryGap, SPACING * 5, 18)
+            -- each bucket's x in the unit, its expansion lines, and its width;
+            -- fits: on one row
+            local function Measure(first, last, title)
+                local width, stop, bandEnd, multi = 0, 0, 0, false
+                for k = first, last do
+                    local b = buckets[k]
+                    if b._compactRows > 1 then multi = true end
+                    local x = k > first and stop + categoryGap or 0
+                    b._band = nil
+                    if b.band and (k == first or buckets[k - 1].band ~= b.band) then
+                        if k > first then x = math.max(stop, bandEnd) + unitGap end
+                        subHeaderIdx = subHeaderIdx + 1
+                        local h = GetOrCreateExpSubHeader(subHeaderIdx)
+                        local size = math.max(8, catTitleSize - 2)
+                        local text = BandText(buckets, k, last)
+                        h:SetParent(child)
+                        h._label:SetText(text)
+                        SetBagFont(h._label, size)
+                        local w = h._label:GetStringWidth() or 0
+                        if gapKey then w = ns.Hold.LabelW(text, w, size) end
+                        b._band, bandEnd = h, x + w
+                    end
+                    b._x, stop = x, x + b._compactWidth
+                    -- the last label can be wider than its cells
+                    width = math.max(width, stop, bandEnd, k == last and x + (b._compactLabelW or 0) or 0)
+                end
+                if title then
+                    local label = title._label
+                    local w = label:GetStringWidth() or 0
+                    if gapKey then w = ns.Hold.LabelW(label:GetText(), w, math.max(8, catTitleSize - 1)) end
+                    width = math.max(width, w)
+                end
+                return width, not multi and width <= usableWidth + epsilon
+            end
             local i = 1
             while i <= #buckets do
                 local spec = buckets[i].unit
-                local unit = { first = i, last = math.min(#buckets, i + (spec and spec.size or 1) - 1),
-                    title = spec and spec.title }
-                if unit.title then
-                    local width, multi = 0, false
-                    for k = unit.first, unit.last do
-                        local b = buckets[k]
-                        if b._compactRows > 1 then multi = true end
-                        width = width + (k > unit.first and categoryGap or 0) + b._compactWidth
+                local title = spec and spec.title
+                local last = title and math.min(#buckets, i + spec.size - 1) or #buckets
+                local width, fits
+                if title then width, fits = Measure(i, last, title) end
+                if fits then
+                    units[#units + 1] = { first = i, last = last, title = title, width = width }
+                else
+                    if title then units[#units + 1] = { head = title } end
+                    if buckets[i].band then
+                        local k = i
+                        while k <= last do
+                            local to = k
+                            while to < last and buckets[to + 1].band == buckets[k].band do to = to + 1 end
+                            local w, ok = Measure(k, to)
+                            units[#units + 1] = { first = k, last = to, width = w, pack = not ok }
+                            k = to + 1
+                        end
+                    elseif not buckets[i].folded then
+                        units[#units + 1] = { first = i, last = last, pack = true }
                     end
-                    -- the last label can be wider than its cells
-                    local last = buckets[unit.last]
-                    if last._compactLabelW then
-                        width = math.max(width, width - last._compactWidth + last._compactLabelW)
-                    end
-                    local label = unit.title._label
-                    local titleW = label:GetStringWidth() or 0
-                    if gapKey then titleW = ns.Hold.LabelW(label:GetText(), titleW, math.max(8, catTitleSize - 1)) end
-                    unit.width = math.max(width, titleW)
-                    unit.boxed = not multi and unit.width <= usableWidth + epsilon
+                    units[#units].ends = true
                 end
-                units[#units + 1] = unit
-                i = unit.last + 1
+                i = last + 1
             end
 
             -- the row's filler pads from padFrom (the right edge of its last cells)
@@ -1200,39 +1239,42 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
             end
 
-            local function PlaceTitle(unit, x, width)
-                local title = unit.title
+            local function PlaceTitle(title, x, y, width)
                 title:ClearAllPoints()
-                title:SetPoint("TOPLEFT", child, "TOPLEFT", startX + x, rowTop)
+                title:SetPoint("TOPLEFT", child, "TOPLEFT", startX + x, y)
                 title:SetWidth(width)
                 title:Show()
             end
 
-            -- Categories sharing a row, drawn once the row is full: their titles,
-            -- labels and items each line up (no label line when none has labels)
+            -- Units sharing a row, drawn once the row is full: their titles,
+            -- expansions, labels and items each line up (a line none has is left out)
             local row, rowW = {}, 0
             local function EndUnitRow()
                 if #row == 0 then return end
-                local labels, items = false, false
+                local titles, bands, labels, items = false, false, false, false
                 for _, unit in ipairs(row) do
                     local b = buckets[unit.first]
+                    if unit.title then titles = true end
+                    if b._band then bands = true end
                     if not b.folded then
                         items = true
                         if not b.flat then labels = true end
                     end
                 end
-                local top = rowTop - titleGap
+                local bandTop = rowTop - (titles and titleGap or 0)
+                local top = bandTop - (bands and headerGap or 0)
                 local itemTop = top - (labels and headerGap or 0)
                 local padFrom = 0
                 for _, unit in ipairs(row) do
-                    PlaceTitle(unit, unit.x, unit.width + SPACING)
+                    if unit.title then PlaceTitle(unit.title, unit.x, rowTop, unit.width + SPACING) end
                     padFrom = unit.x + unit.width
                     if not buckets[unit.first].folded then
-                        local x = unit.x
                         for k = unit.first, unit.last do
-                            PlaceBucket(buckets[k], x, top, itemTop)
-                            padFrom = x + buckets[k]._compactWidth
-                            x = padFrom + categoryGap
+                            local b = buckets[k]
+                            local x = unit.x + b._x
+                            if b._band then PlaceTitle(b._band, x, bandTop, gridW - x) end
+                            PlaceBucket(b, x, top, itemTop)
+                            padFrom = x + b._compactWidth
                         end
                     end
                 end
@@ -1246,9 +1288,20 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             for _, unit in ipairs(units) do
-                if not unit.title then
-                    PackBucket(buckets[unit.first])
-                elseif unit.boxed then
+                if unit.head then
+                    EndUnitRow()
+                    PlaceTitle(unit.head, 0, rowTop, gridW)
+                    rowTop = rowTop - titleGap
+                elseif unit.pack then
+                    EndUnitRow()
+                    local band = buckets[unit.first]._band
+                    if band then
+                        PlaceTitle(band, 0, rowTop, gridW)
+                        rowTop = rowTop - headerGap
+                    end
+                    for k = unit.first, unit.last do PackBucket(buckets[k]) end
+                    EndRow()
+                else
                     local x = rowW > 0 and rowW + unitGap or 0
                     if x + unit.width > usableWidth + epsilon then
                         EndUnitRow()
@@ -1257,18 +1310,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     unit.x = x
                     row[#row + 1] = unit
                     rowW = x + unit.width
-                else
-                    EndUnitRow()
-                    PlaceTitle(unit, 0, gridW)
-                    rowTop = rowTop - titleGap
-                    if not buckets[unit.first].folded then
-                        for k = unit.first, unit.last do PackBucket(buckets[k]) end
-                        EndRow()
-                    end
                 end
+                -- a category over several rows shares none with the next
+                if unit.ends then EndUnitRow() end
             end
             EndUnitRow()
-            EndRow()
 
             curY = rowTop - 6
             return subHeaderIdx
@@ -1286,16 +1332,30 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             local assignShown = false
-            for _, bucket in ipairs(buckets) do
+            local band
+            for k, bucket in ipairs(buckets) do
                 local cells = holdOn and holdCells[bucket] or #bucket.items
                 if cells > 0 or (plusOn and bucket.assignKey) then
+                    if bucket.band and bucket.band ~= band then
+                        band = bucket.band
+                        subHeaderIdx = subHeaderIdx + 1
+                        local h = GetOrCreateExpSubHeader(subHeaderIdx)
+                        h:SetParent(child)
+                        h:ClearAllPoints()
+                        h:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
+                        h:SetWidth(gridW)
+                        h._label:SetText(BandText(buckets, k, #buckets))
+                        SetBagFont(h._label, math.max(8, catTitleSize - 2))
+                        h:Show()
+                        curY = curY - 18
+                    end
                     subHeaderIdx = subHeaderIdx + 1
                     local header = GetOrCreateExpSubHeader(subHeaderIdx)
                     header:SetParent(child)
                     header:ClearAllPoints()
                     header:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
                     header:SetWidth(gridW)
-                    header._label:SetText(bucket.label .. " (" .. #bucket.items .. ")")
+                    header._label:SetText(BucketText(bucket) .. " (" .. #bucket.items .. ")")
                     SetBagFont(header._label, math.max(8, catTitleSize - 2))
                     header:Show()
                     curY = curY - 18
@@ -1527,17 +1587,21 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
 
-            local useSlotNest = armorySlotGrouping
-                and IsGearOnlyGroup(sectionName)
-                and itemCount > 0
-                and not showPinAdd
-                and not alwaysShow
-
-            local useExpNest = nestByExpansion
-                and not useSlotNest
-                and itemCount > 0
-                and not showPinAdd
-                and not alwaysShow
+            -- how it splits: by expansion, by gear slot, slots inside expansions, or not
+            local how = "flat"
+            if itemCount > 0 and not showPinAdd and not alwaysShow then
+                local cat = assignCatIdx and cats[assignCatIdx]
+                local slot = false
+                if cat then
+                    if cat.groupName == sectionName then
+                        slot = ns.GroupByGearSlot(nil, sectionName)
+                    else
+                        -- a set beside its anchor's merged group follows that group
+                        slot = ns.GroupByGearSlot(cat, cat.groupName, cat.setAnchor and cat.setAnchor.groupName ~= nil)
+                    end
+                end
+                how = ns.SubSectionMode(slot, nestByExpansion)
+            end
 
             -- sectionName is the group's key; this is what the label shows
             local label = EUI_CategoryManager:GroupDisplayName(sectionName)
@@ -1554,9 +1618,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     holdKey = cat._defaultName
                 end
                 -- whether it shows (false: dropped) and how it nests, as at the hold's start
-                local mode = ns.Hold.Mode(W.key, holdKey, not drop and (useSlotNest and "slot" or useExpNest and "exp" or "flat"), itemCount)
+                local mode = ns.Hold.Mode(W.key, holdKey, not drop and how, itemCount)
                 if not mode then return end
-                useSlotNest, useExpNest = mode == "slot" and armorySlotGrouping, mode == "exp"
+                how = mode
             end
 
             -- the label in its color: a group's, else its category's
@@ -1572,7 +1636,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     assignKey = aCat and aCat._defaultName
                 end
                 local kind = (showPinAdd and "pinned") or (alwaysShow and "recent")
-                    or (useSlotNest and "slot") or (useExpNest and "exp") or "flat"
+                    or how
                 ns.CompactBagsSection(tinted, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey)
                 return
             end
@@ -1619,27 +1683,12 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             curY = curY - 22
             if collapsed then curY = curY - 4; return end
 
-            if useSlotNest then
-                local buckets = BuildSlotBuckets(sectionItems)
+            if how ~= "flat" then
+                local buckets = BuildSubSections(sectionItems, how)
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 if #buckets > 0 then
-                    local showAssign = assignCatIdx and EUI_CategoryManager
-                        and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)
-                    local cats = showAssign and EUI_CategoryManager:GetCategories()
-                    local assignCat = cats and cats[assignCatIdx]
-                    expSubIdx = RenderBuckets(buckets, expSubIdx,
-                        assignCat and assignCat._defaultName)
-                    return
-                end
-            end
-
-            if useExpNest then
-                local buckets = BuildExpansionBuckets(sectionItems)
-                if holdOn then HoldBuckets(buckets, holdKey) end
-                if #buckets > 0 then
-                    local showAssign = assignCatIdx and EUI_CategoryManager
-                        and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)
-                    local aCat = showAssign and EUI_CategoryManager:GetCategories()[assignCatIdx]
+                    local aCat = assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)
+                        and cats[assignCatIdx]
                     expSubIdx = RenderBuckets(buckets, expSubIdx, aCat and aCat._defaultName, reagentSection)
                     return
                 end
@@ -1730,7 +1779,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         -- its section when no category that is on comes before the anchor in it, else after
         -- it. They hide with the anchor (a set category's own index is fixed until the
         -- list is built again).
-        -- nest: their anchor's section's Nest by Expansion
+        -- nest: their anchor's section's Group by Expansion
         local function RenderSetSections(nest)
             if EUI_CategoryManager:FoldSetChildren() then return end
             for si, sc in ipairs(cats) do
@@ -1740,11 +1789,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
         end
 
-        -- Split Groups by Category: the group's header, then each category under
+        -- Group by Category: the group's header, then each category under
         -- its own small foldable header, with its sub-sections when it nests
-        -- (slots, expansions). owner: each item's member.
+        -- (expansions, slots). owner: each item's member.
         -- Returns false to draw the group merged (nothing shows, or held so)
-        local function RenderSplitGroup(group, members, merged, owner, nest)
+        local function RenderSplitGroup(group, members, merged, owner)
             local byMember = {}
             for _, data in ipairs(merged) do
                 local mi = owner[data]
@@ -1759,7 +1808,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local items = byMember[mi] or {}
                     local m = {
                         cat = mc, items = items,
-                        how = (armorySlotGrouping and IsArmoryGearCategory(mc) and "slot") or (nest and "exp") or "flat",
+                        how = ns.SubSectionMode(ns.GroupByGearSlot(mc, group), ns.NestByExpansion((mc.setAnchor or mc)._defaultName, group)),
                         assign = plusOn and EUI_CategoryManager:CanAssignToCategory(mi) and mc._defaultName or nil,
                     }
                     -- an empty one shows only for its placed "+" (one it keeps when empty)
@@ -1818,10 +1867,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local key = holdOn and m.cat._defaultName
                     local how = m.show and m.how
                     if key then how = ns.Hold.Mode(W.key, key, how, n) end
-                    if how == "slot" and not armorySlotGrouping then how = "flat" end
                     local arr
                     if how and how ~= "flat" then
-                        arr = how == "slot" and BuildSlotBuckets(m.items) or BuildExpansionBuckets(m.items)
+                        arr = BuildSubSections(m.items, how)
                         if key then HoldBuckets(arr, key) end
                         if #arr == 0 then how = "flat" end
                     end
@@ -1851,10 +1899,9 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 local key = holdOn and m.cat._defaultName
                 local how = m.show and m.how
                 if key then how = ns.Hold.Mode(W.key, key, how, n) end
-                if how == "slot" and not armorySlotGrouping then how = "flat" end
                 local buckets
                 if how and how ~= "flat" then
-                    buckets = how == "slot" and BuildSlotBuckets(m.items) or BuildExpansionBuckets(m.items)
+                    buckets = BuildSubSections(m.items, how)
                     if key then HoldBuckets(buckets, key) end
                     if #buckets == 0 then how = "flat" end
                 end
@@ -1914,7 +1961,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     renderedGroups[cat.groupName] = true
                     if not hiddenSet[cat.groupName] then
                         local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
-                        -- Split Groups by Category: each item's member
+                        -- Group by Category: each item's member
                         local owner = not compactOn and ns.SplitGroup(cat.groupName) and {} or nil
                         -- the Item Set Gear anchor while its sets are separated and on
                         local anchor
@@ -1970,7 +2017,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                             local nest = ns.NestByExpansion(nil, cat.groupName)
                             -- first in the group: its sets lead it, and fold on their own
                             if anchor == firstOn then RenderSetSections(nest) end
-                            if not (owner and RenderSplitGroup(cat.groupName, members, merged, owner, nest)) then
+                            if not (owner and RenderSplitGroup(cat.groupName, members, merged, owner)) then
                                 RenderSection(cat.groupName, merged, false, nil, nil, firstOn, nest)
                             end
                             -- after it: its sets fold with the group
@@ -2143,7 +2190,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local members = EUI_CategoryManager:GetGroupMembers(selectedGroupName)
             local headerIdx = 0
             local expSubIdx = 0
-            local useSlotNest = armorySlotGrouping and IsGearOnlyGroup(selectedGroupName)
+            -- a member's own Group by Gear Slot, else the group's
+            local groupSlot = ns.GroupByGearSlot(nil, selectedGroupName)
 
             -- Separated set children are members of their own, after the anchor
             if BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren() then
@@ -2191,6 +2239,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local rule = memberCat and ns.CategoryEmptyRule and ns.CategoryEmptyRule(memberCat._defaultName)
                     if rule then drop = rule == "hide" else drop = hideEmpty end
                 end
+                local useSlotNest = memberCat and ns.GearSlotChoice((memberCat.setAnchor or memberCat)._defaultName)
+                if useSlotNest == nil then useSlotNest = groupSlot end
                 local memberNest = useSlotNest and #memberItems > 0
                 -- held: showing and nesting as at the hold's start
                 local holdKey
@@ -2198,7 +2248,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     -- a member without a category: its member index
                     holdKey = memberCat and memberCat._defaultName or ns.Hold.LABEL .. "?" .. mi
                     local mode = ns.Hold.Mode(W.key, holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
-                    drop, memberNest = not mode, mode == "slot" and useSlotNest
+                    drop, memberNest = not mode, mode == "slot"
                 end
                 if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, dc) then
 
@@ -2224,7 +2274,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 curY = curY - 22
 
                 if memberNest then
-                    local buckets = BuildSlotBuckets(memberItems)
+                    local buckets = BuildSubSections(memberItems, "slot")
                     if holdOn then HoldBuckets(buckets, holdKey) end
                     local showAssign = EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi)
                     expSubIdx = RenderBuckets(buckets, expSubIdx,
@@ -2340,15 +2390,12 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             local itemCount = #displayItems
-            local useSlotNest = armorySlotGrouping
-                and selCat and IsArmoryGearCategory(selCat)
-                and itemCount > 0
+            local useSlotNest = selCat and itemCount > 0 and ns.GroupByGearSlot(selCat, selCat.groupName)
             -- held: nesting as at the hold's start (empty then: as now)
             local holdKey
             if holdOn then
                 holdKey = selCat and selCat._defaultName or ns.Hold.LABEL
                 useSlotNest = ns.Hold.Mode(W.key, holdKey, itemCount > 0 and (useSlotNest and "slot" or "flat"), itemCount) == "slot"
-                    and armorySlotGrouping
             end
 
             if compactOn then
@@ -2367,7 +2414,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey)
             elseif useSlotNest then
                 local expSubIdx = 0
-                local buckets = BuildSlotBuckets(displayItems)
+                local buckets = BuildSubSections(displayItems, "slot")
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 local showAssign = selectedCategoryIndex > 0
                     and EUI_CategoryManager

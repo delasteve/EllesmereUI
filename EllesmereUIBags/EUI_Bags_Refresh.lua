@@ -875,7 +875,7 @@ local function RefreshWindow(win)
                     local loc = _slotLoc
                     -- Slot-grouping fields (_equipSlot/_classID/_subclassID) are NOT
                     -- pre-cached here: GetArmorySlotBucket fetches them lazily, only
-                    -- for gear items and only while Group Gear by Slot is on, so the
+                    -- for gear items and only while Group by Gear Slot is on, so the
                     -- feature costs nothing on the refresh path when disabled.
                     d._giQuality = q
                     d._giBindType = bindType

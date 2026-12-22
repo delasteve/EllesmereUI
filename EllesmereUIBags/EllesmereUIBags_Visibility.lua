@@ -1405,6 +1405,24 @@ local function AddSlotGroupOptions(root)
     Switch(root, EllesmereUI.L("Fill Rows With Empty Slots"), function() return p.bagFillRowPads ~= false end,
         function(v) p.bagFillRowPads = v and true or false end,
         EllesmereUI.L("Fills the rest of each row with empty slots. Off, rows end at their last item."))
+    -- which headers show a count, and which an icon
+    local function Which(label, key, tip)
+        local words = { both = EllesmereUI.L("Group and Category"), group = EllesmereUI.L("Group"),
+            category = EllesmereUI.L("Category"), none = EllesmereUI.L("None") }
+        local e = root:CreateButton(label .. Dim(words[p[key]] or words.both))
+        e.openKey, e.tip = key, tip
+        local function Is(v) return p[key] == v end
+        local function Set(v)
+            p[key] = v
+            EUI_Bags:ResetLayoutWidths()
+            ns.RepaintShared()
+        end
+        for _, v in ipairs({ "both", "group", "category", "none" }) do e:CreateRadio(words[v], Is, Set, v) end
+    end
+    Which(EllesmereUI.L("Header Counts"), "bagHeaderCounts",
+        EllesmereUI.L("Which headers show how many items they hold. Category covers the labels under it too. A folded header always shows its count."))
+    Which(EllesmereUI.L("Header Icons"), "bagHeaderIcons",
+        EllesmereUI.L("Which headers show their sidebar icon. A category outside a group follows Group."))
 end
 
 -- one Group by entry of a group's or category's menu: Default (what it

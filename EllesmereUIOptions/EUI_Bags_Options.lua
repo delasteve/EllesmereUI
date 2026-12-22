@@ -487,7 +487,7 @@ initFrame:SetScript("OnEvent", function(self)
                     title = "Auto-Size Options",
                     rows = {
                         { type="toggle", label="Shrink",
-                          tooltip="Also shrinks the window when the active tab needs less room.",
+                          tooltip="Also shrinks the window when the active tab needs less room, below its normal size, down to the category list's height.",
                           get=function() return db.profile.bagAutoSizeShrink == true end,
                           set=function(v)
                               db.profile.bagAutoSizeShrink = v and true or nil
